@@ -99,6 +99,21 @@
     </div>
   </dialog>
 
+  <!-- Dialog: hent låter fra andre setlister -->
+  <dialog id="pickDialog" class="dialog pick-dialog">
+    <div class="dialog-inner">
+      <p class="eyebrow">Hent låter</p>
+      <h2>Fra andre setlister</h2>
+      <input type="search" id="pickSearch" class="pick-search" placeholder="Søk etter tittel eller artist" autocomplete="off" aria-label="Søk" />
+      <ul class="pick-list" id="pickList"></ul>
+      <p class="hint pick-hint">Filer og Pencil-notater deles med originalen – det du tegner, vises begge steder.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="pickCancel">Avbryt</button>
+        <button type="button" class="btn primary" id="pickAdd" disabled>Legg til</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Dialog: utskrift med valg og forhåndsvisning -->
   <dialog id="printDialog" class="dialog wide">
     <form id="printForm" class="print-layout">

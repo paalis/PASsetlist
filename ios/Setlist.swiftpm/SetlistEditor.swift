@@ -12,6 +12,7 @@ struct SetlistEditor: View {
     @State private var performFrom: StageStart?
     @State private var showingPrint = false
     @State private var showingAdd = false
+    @State private var showingPick = false
     @State private var songbookURL: URL?
     @State private var makingBook = false
     @State private var toast: String?
@@ -54,6 +55,12 @@ struct SetlistEditor: View {
         }
         .sheet(isPresented: $showingPrint) { PrintSheet(setlist: setlist) }
         .sheet(isPresented: $showingAdd) { NewSetlistSheet(target: $setlist) }
+        .sheet(isPresented: $showingPick) {
+            SongPickerSheet(target: $setlist, onAdded: { n in
+                show("\(n) \(n == 1 ? "låt" : "låter") lagt til")
+            })
+            .environmentObject(store)
+        }
         .sheet(item: Binding(get: { songbookURL.map { URLItem(url: $0) } }, set: { songbookURL = $0?.url })) { item in
             PDFPreview(url: item.url, title: "Notehefte")
         }
@@ -187,6 +194,7 @@ struct SetlistEditor: View {
         let printBtn = Button("Skriv ut") { showingPrint = true }.buttonStyle(PillButtonStyle(kind: .square))
         let copy = Button("Kopier tekst") { copyText() }.buttonStyle(PillButtonStyle(kind: .square))
         let spotify = Button("＋ Fra Spotify") { showingAdd = true }.buttonStyle(PillButtonStyle(kind: .square))
+        let pick = Button("＋ Fra andre setlister") { showingPick = true }.buttonStyle(PillButtonStyle(kind: .square))
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 stage.frame(minWidth: 170)
@@ -194,6 +202,7 @@ struct SetlistEditor: View {
                 printBtn.fixedSize()
                 copy.fixedSize()
                 spotify.fixedSize()
+                pick.fixedSize()
             }
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
@@ -204,6 +213,7 @@ struct SetlistEditor: View {
                 HStack(spacing: 8) {
                     copy
                     spotify
+                    pick
                 }
             }
         }
@@ -286,6 +296,7 @@ struct SetlistEditor: View {
                 HStack(spacing: 10) {
                     Button("＋ Legg til låt") { setlist.items.append(SetlistItem()) }
                     Button("＋ Pause / sett-skille") { setlist.items.append(.pause()) }
+                    Button("＋ Fra andre setlister") { showingPick = true }
                 }
                 .buttonStyle(PillButtonStyle(kind: .outline))
                 .controlSize(.small)

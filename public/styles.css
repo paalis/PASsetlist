@@ -592,6 +592,35 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
 .error { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 107, 107, 0.12); color: var(--danger); font-size: 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Hent låter fra andre setlister */
+.pick-dialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.pick-dialog .dialog-inner { max-height: calc(100dvh - 34px); box-sizing: border-box; }
+.pick-search {
+  padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit;
+}
+.pick-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 61, 61, 0.15); }
+.pick-list {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px;
+  min-height: 120px; overflow-y: auto; overscroll-behavior: contain; flex: 1;
+}
+.pick-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px;
+  padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); cursor: pointer;
+}
+.pick-row.on { border-color: var(--accent); background: rgba(255, 61, 61, 0.08); }
+.pick-row input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
+.pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pick-title { display: block; }
+.pick-text b { font-weight: 650; overflow-wrap: anywhere; }
+.pick-text small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.pick-text .pick-where { color: var(--faint); }
+.pick-tag {
+  display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; vertical-align: 2px;
+  background: rgba(255, 255, 255, 0.08); color: var(--muted); font-size: 10.5px; font-style: normal; font-weight: 600;
+}
+.pick-empty { padding: 18px 4px; color: var(--muted); }
+.pick-hint { font-size: 12px; }
+
 /* Fildialog */
 .file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-list li {
@@ -719,7 +748,7 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
 
 /* iOS Safari zoomer inn på felt med skrift under 16px – unngå det på touch-enheter */
 @media (pointer: coarse) {
-  .song input, .song input.title, .song.break input.title, input.plain, textarea.plain, .field input, .field textarea, .spec-input, .date-ph { font-size: 16px; }
+  .song input, .song input.title, .song.break input.title, input.plain, textarea.plain, .field input, .field textarea, .spec-input, .date-ph, .pick-search { font-size: 16px; }
 }
 
 /* ---------- Utskriftsvindu ---------- */

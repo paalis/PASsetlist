@@ -309,6 +309,128 @@ function newSong(data = {}) {
   };
 }
 
+/* ---------- Hent låter fra andre setlister ---------- */
+
+// Samme låt i flere setlister vises én gang: nøkkel = tittel + artist uten store/små
+// bokstaver og ekstra mellomrom.
+const songKey = (i) =>
+  `${(i.title || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${(i.artist || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+
+// Alle låter i alle setlister, én gang hver. Versjonen fra den sist endrede setlisten
+// brukes; felt den mangler (filer, toneart, tid, notat) hentes fra eldre versjoner.
+function songLibrary() {
+  const map = new Map();
+  const lists = [...setlists].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  for (const sl of lists) {
+    for (const item of sl.items) {
+      if (item.type !== 'song' || !(item.title || '').trim()) continue;
+      const key = songKey(item);
+      let entry = map.get(key);
+      if (!entry) {
+        entry = { key, item: { ...item }, files: item.files || [], lists: [] };
+        map.set(key, entry);
+      } else {
+        // Tomme felt i den nyeste versjonen fylles fra eldre versjoner
+        if (!entry.files.length && (item.files || []).length) entry.files = item.files;
+        if (!entry.item.key && item.key) entry.item.key = item.key;
+        if (!entry.item.durationMs && item.durationMs) entry.item.durationMs = item.durationMs;
+        if (!entry.item.notes && item.notes) entry.item.notes = item.notes;
+      }
+      if (!entry.lists.some((l) => l.id === sl.id)) entry.lists.push({ id: sl.id, name: sl.name || 'Uten navn' });
+    }
+  }
+  return [...map.values()].sort((a, b) => a.item.title.localeCompare(b.item.title, 'nb'));
+}
+
+const pickDialog = document.getElementById('pickDialog');
+let pickTarget = null;
+let pickSongs = [];
+const pickSelected = new Set();
+
+function openPickDialog(sl) {
+  pickTarget = sl;
+  pickSelected.clear();
+  pickSongs = songLibrary();
+  const search = document.getElementById('pickSearch');
+  search.value = '';
+  renderPickList();
+  pickDialog.showModal();
+  // Ikke hopp rett til tastaturet på telefon
+  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) search.focus();
+}
+
+function renderPickList() {
+  const q = document.getElementById('pickSearch').value.trim().toLowerCase();
+  const inTarget = new Set(pickTarget.items.filter((i) => i.type === 'song').map(songKey));
+  const others = pickSongs.filter((s) => s.lists.some((l) => l.id !== pickTarget.id));
+  const shown = others.filter(
+    (s) => !q || s.item.title.toLowerCase().includes(q) || (s.item.artist || '').toLowerCase().includes(q)
+  );
+  const list = document.getElementById('pickList');
+  list.innerHTML = !others.length
+    ? '<li class="pick-empty">Ingen låter i andre setlister ennå.</li>'
+    : !shown.length
+      ? `<li class="pick-empty">Ingen treff på «${esc(q)}».</li>`
+      : shown
+          .map((s) => {
+            const i = s.item;
+            const meta = [i.artist, i.key && `Toneart ${i.key}`, i.durationMs && fmtDuration(i.durationMs), s.files.length && `${s.files.length} ${s.files.length === 1 ? 'fil' : 'filer'}`]
+              .filter(Boolean)
+              .map(esc)
+              .join(' · ');
+            const where = s.lists.filter((l) => l.id !== pickTarget.id).map((l) => esc(l.name)).join(', ');
+            return `
+            <li>
+              <label class="pick-row${pickSelected.has(s.key) ? ' on' : ''}">
+                <input type="checkbox" data-pick="${esc(s.key)}" ${pickSelected.has(s.key) ? 'checked' : ''} />
+                <span class="pick-text">
+                  <span class="pick-title"><b>${esc(i.title)}</b>${inTarget.has(s.key) ? '<em class="pick-tag">Allerede med</em>' : ''}</span>
+                  ${meta ? `<small>${meta}</small>` : ''}
+                  <small class="pick-where">Fra: ${where}</small>
+                </span>
+              </label>
+            </li>`;
+          })
+          .join('');
+  const add = document.getElementById('pickAdd');
+  add.disabled = !pickSelected.size;
+  add.textContent = pickSelected.size ? `Legg til ${pickSelected.size} ${pickSelected.size === 1 ? 'låt' : 'låter'}` : 'Legg til';
+}
+
+document.getElementById('pickSearch').addEventListener('input', renderPickList);
+document.getElementById('pickList').addEventListener('change', (e) => {
+  const key = e.target.dataset?.pick;
+  if (key == null) return;
+  if (e.target.checked) pickSelected.add(key);
+  else pickSelected.delete(key);
+  e.target.closest('.pick-row')?.classList.toggle('on', e.target.checked);
+  const add = document.getElementById('pickAdd');
+  add.disabled = !pickSelected.size;
+  add.textContent = pickSelected.size ? `Legg til ${pickSelected.size} ${pickSelected.size === 1 ? 'låt' : 'låter'}` : 'Legg til';
+});
+document.getElementById('pickCancel').onclick = () => pickDialog.close();
+pickDialog.addEventListener('click', (e) => {
+  if (e.target === pickDialog) pickDialog.close(); // klikk utenfor
+});
+document.getElementById('pickAdd').onclick = () => {
+  const sl = pickTarget;
+  if (!sl || !pickSelected.size) return;
+  // Samme rekkefølge som i listen (alfabetisk); filene deles med originalen
+  const chosen = pickSongs.filter((s) => pickSelected.has(s.key));
+  for (const s of chosen) {
+    const song = newSong(s.item);
+    if (s.files.length) song.files = s.files.map((f) => ({ ...f }));
+    sl.items.push(song);
+  }
+  touch(sl);
+  pickDialog.close();
+  if (currentSetlist() === sl) {
+    renderSongs(sl);
+    updateStats(sl);
+  }
+  toast(`${chosen.length} ${chosen.length === 1 ? 'låt' : 'låter'} lagt til`);
+};
+
 function newBreak(title = 'Pause') {
   return { id: uid(), type: 'break', title, durationMs: 0 };
 }
@@ -698,6 +820,7 @@ function renderEditor(sl) {
           <button class="btn square" id="printBtn">Skriv ut</button>
           <button class="btn square" id="copyBtn">Kopier som tekst</button>
           <button class="btn square" id="addSpotify">＋ Fra Spotify</button>
+          <button class="btn square" id="addFromLists">＋ Fra andre setlister</button>
         </div>
       </aside>
 
@@ -723,6 +846,7 @@ function renderEditor(sl) {
         <div class="add-row">
           <button class="btn small" id="addSong">＋ Legg til låt</button>
           <button class="btn small" id="addBreak">＋ Pause / sett-skille</button>
+          <button class="btn small" id="addFromLists2">＋ Fra andre setlister</button>
           ${sl.spotifyUrl ? `<a class="btn small ghost" href="${esc(sl.spotifyUrl)}" target="_blank" rel="noopener">Åpne i Spotify ↗</a>` : ''}
         </div>
       </section>
@@ -765,6 +889,8 @@ function renderEditor(sl) {
   bind('slNotes', 'notes');
 
   document.getElementById('addSpotify').onclick = () => openCreateDialog(sl);
+  document.getElementById('addFromLists').onclick = () => openPickDialog(sl);
+  document.getElementById('addFromLists2').onclick = () => openPickDialog(sl);
 
   document.getElementById('addSong').onclick = () => {
     sl.items.push(newSong());
