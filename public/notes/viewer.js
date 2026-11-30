@@ -11,8 +11,21 @@
 
 const PDFJS = '/vendor/pdfjs/';
 const A4 = [595.28, 841.89];
-const PEN_WIDTH = 0.0032; // andel av sidebredden
-const MARKER_WIDTH = 0.022;
+// Strekstørrelser (andel av sidebredden). Hver strek lagrer sin egen bredde (w),
+// så iPad-appen og noteheftet viser samme størrelse. Middels er standard.
+const SIZES = {
+  pen: [
+    { name: 'Tynn', w: 0.0018, dot: 4 },
+    { name: 'Middels', w: 0.0032, dot: 7 },
+    { name: 'Tykk', w: 0.0058, dot: 11 },
+  ],
+  marker: [
+    { name: 'Smal', w: 0.012, dot: 8 },
+    { name: 'Middels', w: 0.022, dot: 13 },
+    { name: 'Bred', w: 0.036, dot: 19 },
+  ],
+};
+const SIZE_KEY = 'setlistlive.inksize';
 const MARKER_COLOR = '#ffd400';
 const COLORS = [
   { name: 'Rød', value: '#e5243b' },
@@ -115,8 +128,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         ${COLORS.map((c, i) => `<button type="button" class="vbtn swatch${i === 0 ? ' on' : ''}" data-color="${c.value}" style="--c:${c.value}" aria-label="Penn ${c.name}" title="Penn – ${c.name.toLowerCase()}"></button>`).join('')}
         <button type="button" class="vbtn tool" data-tool="marker" title="Markør" aria-label="Markør">▮</button>
         <button type="button" class="vbtn tool" data-tool="eraser" title="Viskelær" aria-label="Viskelær">⌫</button>
+        <button type="button" class="vbtn size-btn" data-v="size" aria-haspopup="true" aria-expanded="false" title="Strekstørrelse" aria-label="Strekstørrelse"><span class="size-dot"></span></button>
         <button type="button" class="vbtn" data-v="undo" title="Angre" aria-label="Angre">↶</button>
       </div>
+      <div class="size-pop" role="menu" aria-label="Strekstørrelse" hidden></div>
       <span class="viewer-count"></span>
     </header>
     <div class="viewer-stage">
@@ -157,6 +172,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   let tool = 'pen';
   let color = COLORS[0].value;
   let mouseDraw = false;
+  let sizeIdx = { pen: 1, marker: 1 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+    if (saved) for (const t of ['pen', 'marker']) if (SIZES[t][saved[t]]) sizeIdx[t] = saved[t];
+  } catch (_) {}
+  const sizeFor = (t) => SIZES[t][sizeIdx[t]];
   let drawing = null; // pågående strek
   let erasing = false;
   let saveTimer = 0;
@@ -561,8 +582,8 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         return;
       }
       drawing = tool === 'marker'
-        ? { t: 'marker', c: MARKER_COLOR, w: MARKER_WIDTH, p: point(e) }
-        : { t: 'pen', c: color, w: PEN_WIDTH, p: point(e) };
+        ? { t: 'marker', c: MARKER_COLOR, w: sizeFor('marker').w, p: point(e) }
+        : { t: 'pen', c: color, w: sizeFor('pen').w, p: point(e) };
       drawLive();
       return;
     }
@@ -741,7 +762,72 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (c) color = c;
     root.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', tool === 'pen' && b.dataset.color === color));
     root.querySelectorAll('.tool').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+    updateSizeButton();
   }
+
+  /* ----- Strekstørrelse ----- */
+
+  const sizeBtn = $('.size-btn');
+  const sizePop = $('.size-pop');
+  // Størrelsen gjelder pennen eller markøren (viskelæret bruker pennens)
+  const sizeTool = () => (tool === 'marker' ? 'marker' : 'pen');
+
+  function dotStyle(t, s) {
+    const c = t === 'marker' ? MARKER_COLOR : color;
+    return t === 'marker'
+      ? `width:${Math.round(s.dot * 0.55)}px;height:${s.dot}px;border-radius:2px;background:${c};opacity:.85`
+      : `width:${s.dot}px;height:${s.dot}px;border-radius:50%;background:${c}`;
+  }
+
+  function updateSizeButton() {
+    const t = sizeTool();
+    const s = sizeFor(t);
+    sizeBtn.querySelector('.size-dot').style.cssText = dotStyle(t, s);
+    sizeBtn.title = `Strekstørrelse: ${s.name.toLowerCase()}`;
+    if (!sizePop.hidden) renderSizePop();
+  }
+
+  function renderSizePop() {
+    const t = sizeTool();
+    sizePop.innerHTML = `<p class="size-head">${t === 'marker' ? 'Markør' : 'Penn'}</p>${SIZES[t]
+      .map(
+        (s, i) => `<button type="button" role="menuitemradio" class="size-opt${i === sizeIdx[t] ? ' on' : ''}" data-size="${i}" aria-checked="${i === sizeIdx[t]}">
+          <span class="size-prev"><span style="${dotStyle(t, s)}"></span></span>${s.name}</button>`
+      )
+      .join('')}`;
+  }
+
+  function toggleSizePop(open = sizePop.hidden) {
+    sizePop.hidden = !open;
+    sizeBtn.setAttribute('aria-expanded', open);
+    if (!open) return;
+    renderSizePop();
+    const r = sizeBtn.getBoundingClientRect();
+    sizePop.style.top = `${r.bottom + 6}px`;
+    sizePop.style.left = `${Math.max(8, Math.min(window.innerWidth - 168, r.left + r.width / 2 - 80))}px`;
+  }
+
+  function setSize(i) {
+    const t = sizeTool();
+    sizeIdx[t] = i;
+    try {
+      localStorage.setItem(SIZE_KEY, JSON.stringify(sizeIdx));
+    } catch (_) {}
+    if (tool === 'eraser') setTool('pen');
+    updateSizeButton();
+    toggleSizePop(false);
+  }
+  updateSizeButton();
+
+  // Trykk utenfor størrelsesvalget lukker det
+  root.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (sizePop.hidden || e.target.closest('.size-pop') || e.target.closest('[data-v="size"]')) return;
+      toggleSizePop(false);
+    },
+    true
+  );
 
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -749,9 +835,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (b.dataset.color) return setTool('pen', b.dataset.color);
     if (b.dataset.tool) return setTool(b.dataset.tool);
     if (b.dataset.jump) return jumpToItem(b.dataset.jump);
+    if (b.dataset.size) return setSize(Number(b.dataset.size));
     switch (b.dataset.v) {
       case 'songs':
         return toggleSongs();
+      case 'size':
+        return toggleSizePop();
       case 'back':
         backBtn.hidden = true;
         if (backTo !== null) showPage(backTo);
@@ -790,6 +879,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (!songsPanel.hidden && e.key !== 'Escape') return; // piltaster i låtlisten styrer fokus
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) (e.preventDefault(), go(1));
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) (e.preventDefault(), go(-1));
+    else if (e.key === 'Escape' && !sizePop.hidden) toggleSizePop(false);
     else if (e.key === 'Escape') (songsPanel.hidden ? close() : toggleSongs(false));
     else if (e.key === '+' || e.key === '=') (e.preventDefault(), zoomAt(zoom * 1.5));
     else if (e.key === '-') (e.preventDefault(), zoomAt(zoom / 1.5));

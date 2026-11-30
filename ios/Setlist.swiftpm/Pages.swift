@@ -104,6 +104,9 @@ enum Ink {
     static let penWidth = 0.0032
     static let markerWidth = 0.022
     static let markerColor = "#ffd400"
+    /// Strekstørrelser (andel av sidebredden) – samme som nettsiden. Middels (1) er standard.
+    static let penSizes: [(name: String, w: Double)] = [("Tynn", 0.0018), ("Middels", 0.0032), ("Tykk", 0.0058)]
+    static let markerSizes: [(name: String, w: Double)] = [("Smal", 0.012), ("Middels", 0.022), ("Bred", 0.036)]
     static let colors: [(name: String, hex: String)] = [("Rød", "#e5243b"), ("Blå", "#1f6feb"), ("Svart", "#111111")]
 
     static func uiColor(_ css: String) -> UIColor {

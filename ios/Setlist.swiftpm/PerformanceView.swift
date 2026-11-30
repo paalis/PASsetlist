@@ -34,6 +34,8 @@ struct PerformanceView: View {
     @State private var pencilSeen = false
     @State private var zoom: CGFloat = 1
     @State private var toolBeforeEraser = "pen"
+    @AppStorage("inkPenSize") private var penSize = 1
+    @AppStorage("inkMarkerSize") private var markerSize = 1
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -50,6 +52,8 @@ struct PerformanceView: View {
                         NotePageCanvas(
                             pageID: pg.id, pageSize: size, image: pageImage, strokes: strokes,
                             ink: InkConfig(tool: tool, color: color, fingerDraws: fingerDraws, enabled: loaded,
+                                           penWidth: Ink.penSizes[min(2, max(0, penSize))].w,
+                                           markerWidth: Ink.markerSizes[min(2, max(0, markerSize))].w,
                                            onStroke: commit, onErase: erase, onBegin: beginEdit, onDrawingChange: { drawingNow = $0 },
                                            onSwipe: { go($0) }, onTap: { x in if x < 0.3 { go(-1) } else if x > 0.7 { go(1) } else { toolHint() } },
                                            onPencil: { pencilSeen = true }, onPencilDoubleTap: togglePencilEraser),
@@ -167,6 +171,7 @@ struct PerformanceView: View {
                     Image(systemName: "highlighter").foregroundStyle(Color(hex: 0xFFD400))
                 } action: { tool = "marker"; toolHint() }
                 toolButton(active: tool == "eraser", label: "Viskelær") { Image(systemName: "eraser") } action: { tool = "eraser"; toolHint() }
+                sizeMenu
                 toolButton(active: false, label: "Angre") { Image(systemName: "arrow.uturn.backward") } action: { undoLast() }
             }
             Text(pages.isEmpty ? "" : "\(current + 1)/\(pages.count)")
@@ -175,6 +180,43 @@ struct PerformanceView: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.surface.opacity(0.96))
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    /// Velg strekstørrelse for pennen eller markøren (viskelæret bruker pennens).
+    private var sizeMenu: some View {
+        let marker = tool == "marker"
+        let sizes = marker ? Ink.markerSizes : Ink.penSizes
+        let index = min(2, max(0, marker ? markerSize : penSize))
+        return Menu {
+            Section(marker ? "Markør" : "Penn") {
+                ForEach(sizes.indices, id: \.self) { i in
+                    Button {
+                        if marker { markerSize = i } else { penSize = i }
+                        if tool == "eraser" { tool = "pen" }
+                    } label: {
+                        if i == index { Label(sizes[i].name, systemImage: "checkmark") } else { Text(sizes[i].name) }
+                    }
+                }
+            }
+        } label: {
+            sizeDot(marker: marker, index: index)
+                .frame(width: 40, height: 40)
+                .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+        }
+        .accessibilityLabel("Strekstørrelse: \(sizes[index].name)")
+    }
+
+    private func sizeDot(marker: Bool, index: Int) -> some View {
+        let dots: [CGFloat] = marker ? [8, 13, 19] : [4, 7, 11]
+        let d = dots[index]
+        return Group {
+            if marker {
+                RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0xFFD400).opacity(0.85)).frame(width: d * 0.55, height: d)
+            } else {
+                Circle().fill(Color(css: color)).frame(width: d, height: d)
+            }
+        }
     }
 
     private func toolButton<L: View>(active: Bool, label: String, @ViewBuilder icon: () -> L, action: @escaping () -> Void) -> some View {
@@ -420,6 +462,8 @@ struct InkConfig {
     var color: String
     var fingerDraws: Bool
     var enabled: Bool
+    var penWidth: Double = Ink.penWidth
+    var markerWidth: Double = Ink.markerWidth
     var onStroke: (Stroke) -> Void
     var onErase: ([Stroke]) -> Void
     var onBegin: () -> Void
@@ -691,8 +735,8 @@ final class InkView: UIView, UIPencilInteractionDelegate {
             if t.type == .pencil { onPencilStroke?(true) }
             if config.tool == "eraser" { erasing = true; eraseAt(t); return }
             current = config.tool == "marker"
-                ? Stroke(t: "marker", c: Ink.markerColor, w: Ink.markerWidth, p: point(t))
-                : Stroke(t: "pen", c: config.color, w: Ink.penWidth, p: point(t))
+                ? Stroke(t: "marker", c: Ink.markerColor, w: config.markerWidth, p: point(t))
+                : Stroke(t: "pen", c: config.color, w: config.penWidth, p: point(t))
             predicted = []
             lastDirty = .null
             refreshLive()
