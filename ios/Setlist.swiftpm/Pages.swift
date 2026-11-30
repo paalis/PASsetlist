@@ -121,7 +121,9 @@ enum Ink {
         guard p.count >= 3 else { return }
         let W = Double(rect.width), H = Double(rect.height)
         let ox = Double(rect.minX), oy = Double(rect.minY)
-        func pt(_ i: Int) -> CGPoint { CGPoint(x: ox + p[i] * W, y: oy + p[i + 1] * H) }
+        let n = p.count / 3
+        func pt(_ k: Int) -> CGPoint { CGPoint(x: ox + p[k * 3] * W, y: oy + p[k * 3 + 1] * H) }
+        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
         ctx.saveGState()
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
@@ -132,28 +134,63 @@ enum Ink {
             ctx.setLineWidth(CGFloat(st.w * W))
             ctx.beginPath()
             ctx.move(to: pt(0))
-            var i = 3
-            while i < p.count { ctx.addLine(to: pt(i)); i += 3 }
-            if p.count == 3 { ctx.addLine(to: CGPoint(x: pt(0).x + 0.01, y: pt(0).y)) }
+            if n == 1 {
+                ctx.addLine(to: CGPoint(x: pt(0).x + 0.01, y: pt(0).y))
+            } else if n == 2 {
+                ctx.addLine(to: pt(1))
+            } else {
+                // Myk kurve gjennom midtpunktene
+                for k in 1..<(n - 1) {
+                    ctx.addQuadCurve(to: k == n - 2 ? pt(n - 1) : mid(pt(k), pt(k + 1)), control: pt(k))
+                }
+            }
             ctx.strokePath()
         } else {
             let color = uiColor(st.c).cgColor
             ctx.setStrokeColor(color)
             ctx.setFillColor(color)
-            if p.count == 3 {
-                let r = CGFloat(st.w * W * (0.4 + 0.8 * p[2]) / 2)
+            func width(_ pressure: Double) -> CGFloat { CGFloat(st.w * W * (0.4 + 0.8 * pressure)) }
+            if n == 1 {
+                let r = width(p[2]) / 2
                 ctx.fillEllipse(in: CGRect(x: pt(0).x - r, y: pt(0).y - r, width: r * 2, height: r * 2))
-            }
-            var i = 3
-            while i < p.count {
-                ctx.setLineWidth(CGFloat(st.w * W * (0.4 + 0.8 * ((p[i - 1] + p[i + 2]) / 2))))
+            } else if n == 2 {
+                ctx.setLineWidth(width((p[2] + p[5]) / 2))
                 ctx.beginPath()
-                ctx.move(to: pt(i - 3))
-                ctx.addLine(to: pt(i))
+                ctx.move(to: pt(0))
+                ctx.addLine(to: pt(1))
                 ctx.strokePath()
-                i += 3
+            } else {
+                // Myke kurvebiter gjennom midtpunktene; hver bit får bredde etter trykket
+                for k in 1..<(n - 1) {
+                    let start = k == 1 ? pt(0) : mid(pt(k - 1), pt(k))
+                    let end = k == n - 2 ? pt(n - 1) : mid(pt(k), pt(k + 1))
+                    ctx.setLineWidth(width(p[k * 3 + 2]))
+                    ctx.beginPath()
+                    ctx.move(to: start)
+                    ctx.addQuadCurve(to: end, control: pt(k))
+                    ctx.strokePath()
+                }
             }
         }
         ctx.restoreGState()
+    }
+
+    /// Området (i punkter) som punktene fra og med `from` dekker, med plass til strekbredden.
+    static func bounds(_ st: Stroke, from: Int = 0, in rect: CGRect) -> CGRect {
+        let p = st.p
+        guard p.count >= 3 else { return .null }
+        let W = Double(rect.width), H = Double(rect.height)
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+        var i = max(0, from) * 3
+        while i + 1 < p.count {
+            let x = p[i] * W, y = p[i + 1] * H
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            i += 3
+        }
+        guard minX.isFinite else { return .null }
+        let pad = st.w * W * 1.3 + 4
+        let x0: Double = Double(rect.minX) + minX - pad
+        let y0: Double = Double(rect.minY) + minY - pad
+        return CGRect(x: x0, y: y0, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2)
     }
 }

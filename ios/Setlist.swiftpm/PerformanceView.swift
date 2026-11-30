@@ -3,8 +3,11 @@ import UIKit
 
 /// Scenemodus: alle noter i setlistens rekkefølge i fullskjerm, med Pencil-notater
 /// som deles med bandet (samme format som nettsiden).
-///  - Apple Pencil tegner alltid. Fingeren blar (sveip eller trykk i venstre/høyre kant).
-///  - «Tegn med finger» lar fingeren (og musen i simulatoren) tegne.
+///  - Apple Pencil tegner alltid – også når siden er zoomet. Håndflaten kan hvile på skjermen.
+///  - Fingeren blar (sveip eller trykk i venstre/høyre kant).
+///  - To fingre zoomer, én finger flytter siden når den er zoomet, dobbelttrykk zoomer inn/ut.
+///  - Dobbelttrykk på Apple Pencil bytter mellom viskelær og penn.
+///  - «Tegn med finger» lar fingeren (og musen i simulatoren) tegne; da flyttes siden med to fingre.
 ///  - Pedal/tastatur: → ↓ mellomrom = neste, ← ↑ = forrige.
 @MainActor
 struct PerformanceView: View {
@@ -29,6 +32,8 @@ struct PerformanceView: View {
     @State private var showingSongs = false
     @State private var backTo: Int?
     @State private var pencilSeen = false
+    @State private var zoom: CGFloat = 1
+    @State private var toolBeforeEraser = "pen"
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -42,16 +47,16 @@ struct PerformanceView: View {
                         let a = pg.source.aspect(pg.index)
                         let w = min(geo.size.width - 16, (geo.size.height - 16) * a)
                         let size = CGSize(width: w, height: w / a)
-                        ZStack {
-                            if let pageImage { Image(uiImage: pageImage).resizable() } else { Color.white }
-                            InkCanvas(strokes: strokes, tool: tool, color: color, fingerDraws: fingerDraws, enabled: loaded,
-                                      onStroke: commit, onErase: erase, onBegin: beginEdit, onDrawingChange: { drawingNow = $0 },
-                                      onSwipe: { go($0) }, onTap: { x in if x < 0.3 { go(-1) } else if x > 0.7 { go(1) } else { toolHint() } },
-                                      onPencil: { pencilSeen = true })
-                        }
-                        .frame(width: size.width, height: size.height)
-                        .shadow(color: .black.opacity(0.6), radius: 20, y: 8)
-                        .task(id: "\(pg.id)-\(Int(w))") { await renderPage(pg, width: w) }
+                        NotePageCanvas(
+                            pageID: pg.id, pageSize: size, image: pageImage, strokes: strokes,
+                            ink: InkConfig(tool: tool, color: color, fingerDraws: fingerDraws, enabled: loaded,
+                                           onStroke: commit, onErase: erase, onBegin: beginEdit, onDrawingChange: { drawingNow = $0 },
+                                           onSwipe: { go($0) }, onTap: { x in if x < 0.3 { go(-1) } else if x > 0.7 { go(1) } else { toolHint() } },
+                                           onPencil: { pencilSeen = true }, onPencilDoubleTap: togglePencilEraser),
+                            onZoom: { zoom = $0 })
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        // Ny oppløsning når siden zoomes (trinnvis, så det ikke tegnes for ofte)
+                        .task(id: "\(pg.id)-\(Int(w))-\(zoomStep)") { await renderPage(pg, width: w * CGFloat(zoomStep)) }
                     } else {
                         Text(loadingText).foregroundStyle(Theme.muted)
                     }
@@ -220,9 +225,20 @@ struct PerformanceView: View {
         }
     }
 
+    /// 1, 2, 3 eller 4 – hvor skarpt notebildet tegnes når siden er zoomet.
+    private var zoomStep: Int { min(4, max(1, Int(zoom.rounded(.up)))) }
+
     private func renderPage(_ pg: NotePage, width: CGFloat) async {
         let scale = UIScreen.main.scale
-        pageImage = pg.source.render(pg.index, width: width * scale, song: pg.song, title: pg.title)
+        let pixels = min(width * scale, 4000) // tak for minnebruk
+        let image = pg.source.render(pg.index, width: pixels, song: pg.song, title: pg.title)
+        guard pages.indices.contains(current), pages[current].id == pg.id else { return }
+        pageImage = image
+    }
+
+    private func togglePencilEraser() {
+        if tool == "eraser" { tool = toolBeforeEraser } else { toolBeforeEraser = tool; tool = "eraser" }
+        showHint(tool == "eraser" ? "Viskelær" : (tool == "marker" ? "Markør" : "Penn"))
     }
 
     private func showPage(_ i: Int) async {
@@ -231,6 +247,7 @@ struct PerformanceView: View {
         undo = []
         loaded = false
         pageImage = nil
+        zoom = 1
         let pg = pages[current]
         strokes = store.localNotes(fileID: pg.file.id, page: pg.index)
         loaded = true
@@ -397,8 +414,8 @@ struct PerformanceView: View {
 
 /* ---------- Tegneflaten (UIKit for presis Pencil-håndtering) ---------- */
 
-struct InkCanvas: UIViewRepresentable {
-    var strokes: [Stroke]
+/// Innstillinger og tilbakekall for tegneflaten.
+struct InkConfig {
     var tool: String
     var color: String
     var fingerDraws: Bool
@@ -410,26 +427,233 @@ struct InkCanvas: UIViewRepresentable {
     var onSwipe: (Int) -> Void
     var onTap: (CGFloat) -> Void
     var onPencil: () -> Void = {}
+    var onPencilDoubleTap: () -> Void = {}
+}
 
-    func makeUIView(context: Context) -> InkView {
-        let v = InkView()
-        v.backgroundColor = .clear
-        v.isMultipleTouchEnabled = false
-        return v
-    }
+/// Én noteside som kan zoomes (to fingre) og flyttes (én finger når den er zoomet).
+/// Apple Pencil tegner alltid – også mens siden er zoomet.
+struct NotePageCanvas: UIViewRepresentable {
+    var pageID: String
+    var pageSize: CGSize
+    var image: UIImage?
+    var strokes: [Stroke]
+    var ink: InkConfig
+    var onZoom: (CGFloat) -> Void
 
-    func updateUIView(_ v: InkView, context: Context) {
-        v.config = self
-        if v.strokes != strokes { v.strokes = strokes; v.setNeedsDisplay() }
+    func makeUIView(context: Context) -> ZoomPageView { ZoomPageView() }
+
+    func updateUIView(_ v: ZoomPageView, context: Context) {
+        v.onZoom = onZoom
+        v.setPage(id: pageID, size: pageSize)
+        if v.imageView.image !== image { v.imageView.image = image }
+        v.ink.config = ink
+        v.ink.setStrokes(strokes)
+        v.updateGestures()
     }
 }
 
-final class InkView: UIView {
-    var config: InkCanvas?
+final class ZoomPageView: UIScrollView, UIScrollViewDelegate {
+    let page = UIView()
+    let imageView = UIImageView()
+    let ink = InkView()
+    var onZoom: ((CGFloat) -> Void)?
+    private var pageID = ""
+    private var pageSize = CGSize.zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 4
+        bouncesZoom = true
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        delaysContentTouches = false
+        backgroundColor = .clear
+        // Bare fingre styrer zoom og flytting – pennen skal alltid tegne
+        let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        panGestureRecognizer.allowedTouchTypes = fingers
+        pinchGestureRecognizer?.allowedTouchTypes = fingers
+
+        page.backgroundColor = .white
+        page.layer.shadowColor = UIColor.black.cgColor
+        page.layer.shadowOpacity = 0.6
+        page.layer.shadowRadius = 20
+        page.layer.shadowOffset = CGSize(width: 0, height: 8)
+        imageView.contentMode = .scaleToFill
+        page.addSubview(imageView)
+        page.addSubview(ink)
+        addSubview(page)
+        ink.onPencilStroke = { [weak self] drawing in
+            // Håndflaten skal ikke flytte siden mens man skriver
+            guard let self else { return }
+            self.isScrollEnabled = !drawing
+        }
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.allowedTouchTypes = fingers
+        doubleTap.delaysTouchesEnded = false // vanlige trykk (bla i kanten) skal ikke vente
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    var zoomed: Bool { zoomScale > 1.01 }
+
+    func setPage(id: String, size: CGSize) {
+        guard id != pageID || size != pageSize else { return }
+        pageID = id
+        pageSize = size
+        setZoomScale(1, animated: false)
+        page.frame = CGRect(origin: .zero, size: size)
+        page.layer.shadowPath = UIBezierPath(rect: page.bounds).cgPath
+        imageView.frame = page.bounds
+        ink.frame = page.bounds
+        ink.setZoom(1)
+        contentSize = size
+        centerPage(resetOffset: true)
+    }
+
+    func updateGestures() {
+        panGestureRecognizer.isEnabled = zoomed
+        // Med «Tegn» på tegner én finger, så flytting krever to
+        panGestureRecognizer.minimumNumberOfTouches = ink.config?.fingerDraws == true ? 2 : 1
+        ink.zoomed = zoomed
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        centerPage(resetOffset: !zoomed)
+    }
+
+    /// Holder siden midt i flaten når den er mindre enn flaten.
+    private func centerPage(resetOffset: Bool) {
+        let w = page.frame.width, h = page.frame.height
+        let ix = max(0, (bounds.width - w) / 2), iy = max(0, (bounds.height - h) / 2)
+        let inset = UIEdgeInsets(top: iy, left: ix, bottom: iy, right: ix)
+        if contentInset != inset { contentInset = inset }
+        if resetOffset {
+            let offset = CGPoint(x: -ix, y: -iy)
+            if contentOffset != offset { contentOffset = offset }
+        }
+    }
+
+    @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        if zoomed {
+            setZoomScale(1, animated: true)
+        } else {
+            let p = g.location(in: page)
+            let s: CGFloat = 2.5
+            let size = CGSize(width: bounds.width / s, height: bounds.height / s)
+            zoom(to: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), animated: true)
+        }
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerPage(resetOffset: false)
+        updateGestures()
+    }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        if scale <= 1.01 { centerPage(resetOffset: true) }
+        updateGestures()
+        ink.setZoom(scale) // skarpe streker også når siden er forstørret
+        onZoom?(scale)
+    }
+}
+
+/// Et lag som tegner en liste med streker (ferdige streker, eller den som tegnes nå).
+final class StrokeLayerView: UIView {
     var strokes: [Stroke] = []
+    var extra: Stroke? // strek som tegnes nå, inkl. forventede punkter
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = false
+        contentMode = .redraw
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        for st in strokes where Ink.bounds(st, in: bounds).intersects(rect) {
+            Ink.draw(st, in: bounds, context: ctx)
+        }
+        if let extra { Ink.draw(extra, in: bounds, context: ctx) }
+    }
+}
+
+final class InkView: UIView, UIPencilInteractionDelegate {
+    var config: InkConfig?
+    var zoomed = false
+    var onPencilStroke: ((Bool) -> Void)?
+    private(set) var strokes: [Stroke] = []
+
+    private let committed = StrokeLayerView()  // ferdige streker: tegnes bare når de endres
+    private let live = StrokeLayerView()       // streken som tegnes nå
+    private var activeTouch: UITouch?
     private var current: Stroke?
+    private var predicted: [Double] = []
+    private var lastDirty = CGRect.null
     private var erasing = false
     private var swipeStart: CGPoint?
+    private var zoom: CGFloat = 1
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true // så håndflaten ikke blokkerer pennen
+        addSubview(committed)
+        addSubview(live)
+        let pencil = UIPencilInteraction()
+        pencil.delegate = self
+        addInteraction(pencil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if committed.frame != bounds {
+            committed.frame = bounds
+            live.frame = bounds
+            committed.setNeedsDisplay()
+            live.setNeedsDisplay()
+        }
+    }
+
+    func setStrokes(_ new: [Stroke]) {
+        guard new != strokes else { return }
+        strokes = new
+        committed.strokes = new
+        committed.setNeedsDisplay()
+    }
+
+    /// Tegner lagene i høyere oppløsning når siden er zoomet (med et tak for minnebruk).
+    func setZoom(_ scale: CGFloat) {
+        zoom = max(1, scale)
+        let screen = UIScreen.main.scale
+        let maxPixels: CGFloat = 3200
+        let factor = min(screen * zoom, max(screen, maxPixels / max(1, bounds.width)))
+        guard committed.contentScaleFactor != factor else { return }
+        committed.contentScaleFactor = factor
+        live.contentScaleFactor = factor
+        committed.setNeedsDisplay()
+        live.setNeedsDisplay()
+    }
+
+    // Dobbelttrykk på Apple Pencil (2. generasjon og nyere): bytt mellom viskelær og penn
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        guard UIPencilInteraction.preferredTapAction != .ignore else { return }
+        config?.onPencilDoubleTap()
+    }
 
     private func draws(_ touch: UITouch) -> Bool {
         guard let config, config.enabled else { return false }
@@ -437,7 +661,7 @@ final class InkView: UIView {
     }
 
     private func point(_ t: UITouch) -> [Double] {
-        let p = t.location(in: self)
+        let p = t.preciseLocation(in: self)
         let w = Double(max(1, bounds.width))
         let h = Double(max(1, bounds.height))
         let x: Double = min(1.0, max(0.0, Double(p.x) / w))
@@ -454,40 +678,61 @@ final class InkView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, let config else { return }
+        guard let config else { return }
+        if activeTouch != nil { return } // tegner allerede – ignorer håndflate og andre fingre
+        let pencil = touches.first { $0.type == .pencil }
+        guard let t = pencil ?? touches.first else { return }
         if t.type == .pencil { config.onPencil() }
         if draws(t) {
+            activeTouch = t
+            swipeStart = nil
             config.onBegin()
             config.onDrawingChange(true)
+            if t.type == .pencil { onPencilStroke?(true) }
             if config.tool == "eraser" { erasing = true; eraseAt(t); return }
             current = config.tool == "marker"
                 ? Stroke(t: "marker", c: Ink.markerColor, w: Ink.markerWidth, p: point(t))
                 : Stroke(t: "pen", c: config.color, w: Ink.penWidth, p: point(t))
-            setNeedsDisplay()
+            predicted = []
+            lastDirty = .null
+            refreshLive()
+        } else if (event?.allTouches?.count ?? 1) > 1 {
+            swipeStart = nil // to fingre = zoom, ikke bla
         } else {
             swipeStart = t.location(in: self)
         }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first else { return }
-        if erasing { eraseAt(t); return }
+        if (event?.allTouches?.count ?? 1) > 1 && activeTouch == nil { swipeStart = nil }
+        guard let t = activeTouch, touches.contains(t) else { return }
+        let samples = event?.coalescedTouches(for: t) ?? [t]
+        if erasing {
+            for c in samples { eraseAt(c) }
+            return
+        }
         guard current != nil else { return }
-        for c in event?.coalescedTouches(for: t) ?? [t] { current?.p.append(contentsOf: point(c)) }
-        setNeedsDisplay()
+        for c in samples { current?.p.append(contentsOf: point(c)) }
+        // Forventede punkter tegnes midlertidig – gjør at streken henger med pennen
+        predicted = (event?.predictedTouches(for: t) ?? []).flatMap { point($0) }
+        refreshLive()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, let config else { return }
-        if erasing || current != nil {
-            if let s = current { strokes.append(s); config.onStroke(s) }
-            current = nil
-            erasing = false
-            config.onDrawingChange(false)
-            setNeedsDisplay()
+        guard let config else { return }
+        if let t = activeTouch {
+            guard touches.contains(t) else { return }
+            if let s = current {
+                strokes.append(s)
+                committed.strokes = strokes
+                committed.setNeedsDisplay(Ink.bounds(s, in: bounds))
+                config.onStroke(s)
+            }
+            finishDrawing()
             return
         }
-        if let start = swipeStart {
+        guard let t = touches.first else { return }
+        if let start = swipeStart, !zoomed {
             let end = t.location(in: self)
             let dx = end.x - start.x, dy = end.y - start.y
             if abs(dx) > 50 && abs(dx) > abs(dy) { config.onSwipe(dx < 0 ? 1 : -1) }
@@ -497,23 +742,48 @@ final class InkView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        current = nil
-        erasing = false
+        if let t = activeTouch {
+            guard touches.contains(t) else { return }
+            finishDrawing()
+        }
         swipeStart = nil
+    }
+
+    private func finishDrawing() {
+        let wasPencil = activeTouch?.type == .pencil
+        activeTouch = nil
+        current = nil
+        predicted = []
+        erasing = false
+        live.extra = nil
+        live.setNeedsDisplay(lastDirty.isNull ? bounds : lastDirty)
+        lastDirty = .null
         config?.onDrawingChange(false)
-        setNeedsDisplay()
+        if wasPencil { onPencilStroke?(false) }
+    }
+
+    /// Tegner bare området rundt de nyeste punktene på nytt.
+    private func refreshLive() {
+        guard var s = current else { return }
+        s.p.append(contentsOf: predicted)
+        live.extra = s
+        let tail = Ink.bounds(s, from: max(0, s.p.count / 3 - 6 - predicted.count / 3), in: bounds)
+        let dirty = tail.union(lastDirty)
+        lastDirty = tail
+        live.setNeedsDisplay(dirty.isNull ? bounds : dirty)
     }
 
     private func eraseAt(_ t: UITouch) {
         let p = t.location(in: self)
         let W = Double(bounds.width), H = Double(bounds.height)
         let px = Double(p.x), py = Double(p.y)
+        let radius: Double = 14 / Double(zoom) // samme størrelse på skjermen uansett zoom
         let keep = strokes.filter { st in
             var i = 0
-            while i < st.p.count {
+            while i + 1 < st.p.count {
                 let dx: Double = st.p[i] * W - px
                 let dy: Double = st.p[i + 1] * H - py
-                let limit: Double = 14 + st.w * W / 2
+                let limit: Double = radius + st.w * W / 2
                 if (dx * dx + dy * dy).squareRoot() < limit { return false }
                 i += 3
             }
@@ -521,14 +791,9 @@ final class InkView: UIView {
         }
         if keep.count != strokes.count {
             strokes = keep
+            committed.strokes = keep
+            committed.setNeedsDisplay()
             config?.onErase(keep)
-            setNeedsDisplay()
         }
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        Ink.draw(strokes, in: bounds, context: ctx)
-        if let current { Ink.draw(current, in: bounds, context: ctx) }
     }
 }
