@@ -128,6 +128,11 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       <button type="button" class="viewer-nav prev" data-v="prev" aria-label="Forrige side">‹</button>
       <button type="button" class="viewer-nav next" data-v="next" aria-label="Neste side">›</button>
       <p class="viewer-msg">Henter noter …</p>
+      <div class="viewer-zoom" role="group" aria-label="Zoom">
+        <button type="button" class="vbtn" data-v="zoomout" aria-label="Zoom ut" title="Zoom ut (−)">−</button>
+        <button type="button" class="vbtn zoom-level" data-v="zoomreset" title="Tilpass siden (0)">100 %</button>
+        <button type="button" class="vbtn" data-v="zoomin" aria-label="Zoom inn" title="Zoom inn (+)">+</button>
+      </div>
       <button type="button" class="viewer-back" data-v="back" hidden></button>
       <div class="viewer-songs" role="dialog" aria-label="Låter i setlisten" hidden>
         <p class="viewer-songs-head">Hopp til låt</p>
@@ -160,7 +165,13 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   let renderToken = 0;
   let renderTask = null; // pågående PDF-tegning (avbrytes ved ny side)
   let loaded = false; // notatene for siden er lastet – før det kan man ikke tegne (ellers kan lagrede notater overskrives)
-  let size = { w: 1, h: 1, dpr: 1 };
+  let size = { w: 1, h: 1, dpr: 1, res: 1 };
+  // Zoom: siden forstørres med CSS (translate + scale rundt midten). Pennen treffer riktig
+  // fordi punktene måles mot den forstørrede flaten (getBoundingClientRect).
+  let zoom = 1;
+  let tx = 0;
+  let ty = 0;
+  let sharpenTimer = 0;
   let closed = false;
   let wakeLock = null;
 
@@ -264,19 +275,21 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     const w = Math.max(1, Math.min(r.width - 16, (r.height - 16) * a));
     const h = w / a;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    size = { w, h, dpr };
+    // Skarpere når siden er zoomet – med tak på antall piksler (Safari har en minnegrense for canvas)
+    const res = dpr * Math.min(zoom, Math.max(1, Math.sqrt(12e6 / (w * h * dpr * dpr))));
+    size = { w, h, dpr, res };
     pageEl.style.width = `${w}px`;
     pageEl.style.height = `${h}px`;
-    for (const c of [cPage, cInk, cLive]) {
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
-    }
 
-    const ctx = cPage.getContext('2d');
+    // Tegnes ferdig utenfor skjermen først, så siden ikke blinker hvitt ved ny oppløsning
+    const off = document.createElement('canvas');
+    off.width = Math.round(w * res);
+    off.height = Math.round(h * res);
+    const ctx = off.getContext('2d');
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, cPage.width, cPage.height);
+    ctx.fillRect(0, 0, off.width, off.height);
     if (pg.kind === 'pdf') {
-      const vp = pdfPage.getViewport({ scale: cPage.width / pdfPage.getViewport({ scale: 1 }).width });
+      const vp = pdfPage.getViewport({ scale: off.width / pdfPage.getViewport({ scale: 1 }).width });
       renderTask = pdfPage.render({ canvasContext: ctx, viewport: vp });
       try {
         await renderTask.promise;
@@ -287,12 +300,76 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         renderTask = null;
       }
     } else if (pg.kind === 'image') {
-      ctx.drawImage(images.get(pg.file.id), 0, 0, cPage.width, cPage.height);
+      ctx.drawImage(images.get(pg.file.id), 0, 0, off.width, off.height);
     } else {
-      drawTextPage(ctx, texts.get(pg.file.id)[pg.index], pg, cPage.width / A4[0]);
+      drawTextPage(ctx, texts.get(pg.file.id)[pg.index], pg, off.width / A4[0]);
     }
     if (token !== renderToken) return;
+    for (const c of [cPage, cInk, cLive]) {
+      c.width = off.width;
+      c.height = off.height;
+    }
+    cPage.getContext('2d').drawImage(off, 0, 0);
     redrawInk();
+    drawLive();
+  }
+
+  /* ----- Zoom ----- */
+
+  const zoomLabel = $('.zoom-level');
+
+  function clampPan() {
+    const r = stage.getBoundingClientRect();
+    const maxX = Math.max(0, (size.w * zoom - r.width) / 2 + 12);
+    const maxY = Math.max(0, (size.h * zoom - r.height) / 2 + 12);
+    tx = Math.min(maxX, Math.max(-maxX, tx));
+    ty = Math.min(maxY, Math.max(-maxY, ty));
+  }
+
+  function applyZoom() {
+    clampPan();
+    pageEl.style.transform = zoom > 1.001 || tx || ty ? `translate(${tx}px, ${ty}px) scale(${zoom})` : '';
+    root.classList.toggle('zoomed', zoom > 1.01);
+    zoomLabel.textContent = `${Math.round(zoom * 100)} %`;
+    // Ny oppløsning når zoomen har roet seg
+    clearTimeout(sharpenTimer);
+    sharpenTimer = setTimeout(() => {
+      const want = size.dpr * Math.min(zoom, Math.max(1, Math.sqrt(12e6 / (size.w * size.h * size.dpr * size.dpr))));
+      if (Math.abs(want - size.res) > 0.05 && !drawing) render();
+    }, 300);
+  }
+
+  /** Zoomer til `z`, med punktet (cx, cy) på skjermen stående stille. */
+  function zoomAt(z, cx, cy) {
+    const next = Math.min(4, Math.max(1, z));
+    const r = stage.getBoundingClientRect();
+    const midX = r.left + r.width / 2;
+    const midY = r.top + r.height / 2;
+    if (cx == null) {
+      cx = midX;
+      cy = midY;
+    }
+    // Punktets plass i siden (uforstørret, fra sidens midte)
+    const ux = (cx - midX - tx) / zoom;
+    const uy = (cy - midY - ty) / zoom;
+    zoom = next;
+    tx = cx - midX - ux * zoom;
+    ty = cy - midY - uy * zoom;
+    if (zoom <= 1.001) {
+      zoom = 1;
+      tx = 0;
+      ty = 0;
+    }
+    applyZoom();
+  }
+
+  function resetZoom() {
+    zoom = 1;
+    tx = 0;
+    ty = 0;
+    pageEl.style.transform = '';
+    root.classList.remove('zoomed');
+    zoomLabel.textContent = '100 %';
   }
 
   // Samme oppsett som tekstsidene i noteheftet (textLayout i app.js)
@@ -321,6 +398,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     await flushSave();
     unwatch();
     current = Math.max(0, Math.min(pages.length - 1, i));
+    resetZoom();
     strokes = [];
     undo = [];
     loaded = false;
@@ -442,7 +520,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     const [x, y] = point(e);
     const W = size.w;
     const H = size.h;
-    const radius = 14; // piksler
+    const radius = 14 / zoom; // piksler på skjermen, uansett zoom
     const before = strokes.length;
     const keep = strokes.filter((st) => {
       for (let i = 0; i < st.p.length; i += 3) {
@@ -471,6 +549,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       e.preventDefault();
       if (!loaded) return;
       pageEl.setPointerCapture(e.pointerId);
+      // Håndflaten som hviler på skjermen skal ikke flytte siden mens pennen tegner
+      pan = null;
+      pinch = null;
+      nav = null;
       undo.push(strokes.slice());
       if (undo.length > 50) undo.shift();
       if (tool === 'eraser') {
@@ -484,8 +566,6 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       drawLive();
       return;
     }
-    if (drawing || erasing) return; // håndflate mens pennen tegner
-    nav = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
 
   pageEl.addEventListener('pointermove', (e) => {
@@ -512,19 +592,134 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   pageEl.addEventListener('pointerup', endDraw);
   pageEl.addEventListener('pointercancel', endDraw);
 
-  // Sveip og trykk i kantene for å bla (finger, og mus når «Tegn» er av)
-  stage.addEventListener('pointerup', (e) => {
-    if (!nav || nav.id !== e.pointerId) return;
+  // Fingre (og mus når «Tegn» er av): sveip/trykk i kantene blar, to fingre zoomer,
+  // én finger flytter siden når den er zoomet, dobbelttrykk zoomer inn/ut.
+  const fingers = new Map(); // pointerId -> { x, y }
+  let pinch = null;
+  let pan = null;
+  let lastTap = null;
+
+  const isDrawPointer = (e) => e.pointerType === 'pen' || (e.pointerType === 'mouse' && mouseDraw);
+
+  function startPinch() {
+    const [a, b] = [...fingers.values()];
+    pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, tx, ty };
+    nav = null;
+    pan = null;
+  }
+
+  stage.addEventListener('pointerdown', (e) => {
+    if (isDrawPointer(e) || drawing || erasing) return; // pennen tegner; håndflaten ignoreres
+    if (e.target.closest('button, .viewer-songs')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      stage.setPointerCapture(e.pointerId);
+    } catch (_) {}
+    if (fingers.size === 2) return startPinch();
+    if (fingers.size > 2) return;
+    nav = { id: e.pointerId, x: e.clientX, y: e.clientY, onPage: !!e.target.closest('.viewer-page') };
+    if (zoom > 1.01) pan = { id: e.pointerId, x: e.clientX, y: e.clientY, tx, ty };
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    f.x = e.clientX;
+    f.y = e.clientY;
+    if (pinch && fingers.size >= 2) {
+      const [a, b] = [...fingers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      // Zoom rundt startpunktet mellom fingrene, og flytt med fingrene
+      zoom = pinch.zoom;
+      tx = pinch.tx;
+      ty = pinch.ty;
+      zoomAt(pinch.zoom * (dist / pinch.dist), pinch.mx, pinch.my);
+      tx += mx - pinch.mx;
+      ty += my - pinch.my;
+      applyZoom();
+      return;
+    }
+    if (pan && pan.id === e.pointerId) {
+      tx = pan.tx + (e.clientX - pan.x);
+      ty = pan.ty + (e.clientY - pan.y);
+      applyZoom();
+    }
+  });
+
+  function endFinger(e) {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.delete(e.pointerId);
+    if (pinch) {
+      if (fingers.size < 2) {
+        pinch = null;
+        nav = null; // ikke bla etter en zoom
+        const [rest] = [...fingers.entries()];
+        pan = rest && zoom > 1.01 ? { id: rest[0], x: rest[1].x, y: rest[1].y, tx, ty } : null;
+      }
+      return;
+    }
+    if (pan && pan.id === e.pointerId) pan = null;
+    if (!nav || nav.id !== e.pointerId || e.type === 'pointercancel') return;
     const dx = e.clientX - nav.x;
     const dy = e.clientY - nav.y;
+    const onPage = nav.onPage;
     nav = null;
+    const tap = Math.abs(dx) < 10 && Math.abs(dy) < 10;
+    if (tap && onPage) {
+      // Dobbelttrykk: zoom inn der man trykker, eller tilbake til hel side
+      const now = Date.now();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        lastTap = null;
+        return zoom > 1.01 ? zoomAt(1) : zoomAt(2.5, e.clientX, e.clientY);
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    if (zoom > 1.01) return; // zoomet: fingeren flytter siden, blar ikke
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) return go(dx < 0 ? 1 : -1);
-    if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && e.target.closest('.viewer-page')) {
+    if (tap && onPage) {
       const r = stage.getBoundingClientRect();
       const rel = (e.clientX - r.left) / r.width;
       if (rel < 0.3) go(-1);
       else if (rel > 0.7) go(1);
     }
+  }
+  stage.addEventListener('pointerup', endFinger);
+  stage.addEventListener('pointercancel', endFinger);
+
+  // PC: ctrl + hjul (og klyp på styreflaten i Chrome/Edge) zoomer, hjulet flytter når zoomet
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        zoomAt(zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)), e.clientX, e.clientY);
+      } else if (zoom > 1.01) {
+        e.preventDefault();
+        tx -= e.deltaX;
+        ty -= e.deltaY;
+        applyZoom();
+      }
+    },
+    { passive: false }
+  );
+  // Safari på Mac: klyp på styreflaten gir egne «gesture»-hendelser
+  let gestureStart = null;
+  stage.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    if (fingers.size) return; // berøringsskjerm: håndteres med pekerhendelsene over
+    gestureStart = { zoom, x: e.clientX, y: e.clientY };
+  });
+  stage.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (!gestureStart || fingers.size) return;
+    zoomAt(gestureStart.zoom * e.scale, gestureStart.x, gestureStart.y);
+  });
+  stage.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    gestureStart = null;
   });
   // Trykk utenfor låtoversikten lukker den (uten å bla eller tegne)
   root.addEventListener(
@@ -538,9 +733,6 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     true
   );
 
-  stage.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.viewer-page') && !e.target.closest('button')) nav = { id: e.pointerId, x: e.clientX, y: e.clientY };
-  });
 
   /* ----- Verktøylinje ----- */
 
@@ -567,6 +759,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         return;
       case 'close':
         return close();
+      case 'zoomin':
+        return zoomAt(zoom * 1.5);
+      case 'zoomout':
+        return zoomAt(zoom / 1.5);
+      case 'zoomreset':
+        return zoomAt(1);
       case 'prev':
         return go(-1);
       case 'next':
@@ -593,6 +791,9 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) (e.preventDefault(), go(1));
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) (e.preventDefault(), go(-1));
     else if (e.key === 'Escape') (songsPanel.hidden ? close() : toggleSongs(false));
+    else if (e.key === '+' || e.key === '=') (e.preventDefault(), zoomAt(zoom * 1.5));
+    else if (e.key === '-') (e.preventDefault(), zoomAt(zoom / 1.5));
+    else if (e.key === '0') (e.preventDefault(), zoomAt(1));
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') (e.preventDefault(), root.querySelector('[data-v="undo"]').click());
   }
   document.addEventListener('keydown', onKey);
@@ -600,7 +801,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   let resizeTimer = 0;
   const onResize = () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(render, 120);
+    resizeTimer = setTimeout(() => {
+      resetZoom();
+      render();
+    }, 120);
   };
   window.addEventListener('resize', onResize);
 
