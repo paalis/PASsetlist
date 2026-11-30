@@ -1796,26 +1796,38 @@ async function drawNotesOnPdf(page, fileId, pageIndex, rect, lib) {
     const p = st.p || [];
     if (p.length < 3) continue;
     const color = toRgb(st.c);
+    // Myke kurver gjennom midtpunktene, som i scenemodus og iPad-appen.
+    // SVG-stier her har origo øverst til venstre i rect (y nedover).
+    const n = Math.floor(p.length / 3);
+    const sx = (k) => (p[k * 3] * rect.w).toFixed(2);
+    const sy = (k) => (p[k * 3 + 1] * rect.h).toFixed(2);
+    const mx = (k) => (((p[k * 3] + p[k * 3 + 3]) / 2) * rect.w).toFixed(2);
+    const my = (k) => (((p[k * 3 + 1] + p[k * 3 + 4]) / 2) * rect.h).toFixed(2);
+    const end = (k) => (k === n - 2 ? `${sx(n - 1)} ${sy(n - 1)}` : `${mx(k)} ${my(k)}`);
+    const at = { x: rect.x, y: rect.y + rect.h };
     if (st.t === 'marker') {
-      let d = '';
-      for (let i = 0; i < p.length; i += 3) d += `${i ? 'L' : 'M'}${(p[i] * rect.w).toFixed(2)} ${(p[i + 1] * rect.h).toFixed(2)} `;
-      if (p.length === 3) d += `L${(p[0] * rect.w + 0.01).toFixed(2)} ${(p[1] * rect.h).toFixed(2)}`;
-      page.drawSvgPath(d, { x: rect.x, y: rect.y + rect.h, borderColor: color, borderWidth: st.w * rect.w, borderOpacity: 0.38, borderLineCap: LineCapStyle.Round });
+      let d = `M${sx(0)} ${sy(0)} `;
+      if (n === 1) d += `L${(p[0] * rect.w + 0.01).toFixed(2)} ${sy(0)}`;
+      else if (n === 2) d += `L${sx(1)} ${sy(1)}`;
+      else for (let k = 1; k < n - 1; k++) d += `Q${sx(k)} ${sy(k)} ${end(k)} `;
+      page.drawSvgPath(d, { ...at, borderColor: color, borderWidth: st.w * rect.w, borderOpacity: 0.38, borderLineCap: LineCapStyle.Round });
       continue;
     }
-    const X = (i) => rect.x + p[i] * rect.w;
-    const Y = (i) => rect.y + rect.h - p[i + 1] * rect.h;
-    if (p.length === 3) {
-      page.drawCircle({ x: X(0), y: Y(0), size: (st.w * rect.w * (0.4 + 0.8 * p[2])) / 2, color });
-    }
-    for (let i = 3; i < p.length; i += 3) {
-      page.drawLine({
-        start: { x: X(i - 3), y: Y(i - 3) },
-        end: { x: X(i), y: Y(i) },
-        thickness: st.w * rect.w * (0.4 + 0.8 * ((p[i - 1] + p[i + 2]) / 2)),
-        color,
-        lineCap: LineCapStyle.Round,
-      });
+    const width = (pressure) => st.w * rect.w * (0.4 + 0.8 * pressure);
+    if (n === 1) {
+      page.drawCircle({ x: rect.x + p[0] * rect.w, y: rect.y + rect.h - p[1] * rect.h, size: width(p[2]) / 2, color });
+    } else if (n === 2) {
+      page.drawSvgPath(`M${sx(0)} ${sy(0)} L${sx(1)} ${sy(1)}`, { ...at, borderColor: color, borderWidth: width((p[2] + p[5]) / 2), borderLineCap: LineCapStyle.Round });
+    } else {
+      for (let k = 1; k < n - 1; k++) {
+        const start = k === 1 ? `${sx(0)} ${sy(0)}` : `${mx(k - 1)} ${my(k - 1)}`;
+        page.drawSvgPath(`M${start} Q${sx(k)} ${sy(k)} ${end(k)}`, {
+          ...at,
+          borderColor: color,
+          borderWidth: width(p[k * 3 + 2]),
+          borderLineCap: LineCapStyle.Round,
+        });
+      }
     }
   }
 }

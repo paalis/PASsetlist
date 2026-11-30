@@ -35,9 +35,16 @@ const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
 
 /* ---------- Tegning av streker (brukes for både lagrede og pågående streker) ---------- */
 
+// Strekene tegnes som myke kurver gjennom midtpunktene mellom målepunktene
+// (samme som iPad-appen). Hver bit av en pennestrek får bredde etter trykket.
 function drawStroke(ctx, st, W, H) {
   const p = st.p;
   if (!p || p.length < 3) return;
+  const n = Math.floor(p.length / 3);
+  const X = (k) => p[k * 3] * W;
+  const Y = (k) => p[k * 3 + 1] * H;
+  const midX = (k) => (X(k) + X(k + 1)) / 2;
+  const midY = (k) => (Y(k) + Y(k + 1)) / 2;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -47,24 +54,35 @@ function drawStroke(ctx, st, W, H) {
     ctx.strokeStyle = st.c || MARKER_COLOR;
     ctx.lineWidth = st.w * W;
     ctx.beginPath();
-    ctx.moveTo(p[0] * W, p[1] * H);
-    for (let i = 3; i < p.length; i += 3) ctx.lineTo(p[i] * W, p[i + 1] * H);
-    if (p.length === 3) ctx.lineTo(p[0] * W + 0.01, p[1] * H);
+    ctx.moveTo(X(0), Y(0));
+    if (n === 1) ctx.lineTo(X(0) + 0.01, Y(0));
+    else if (n === 2) ctx.lineTo(X(1), Y(1));
+    else for (let k = 1; k < n - 1; k++) ctx.quadraticCurveTo(X(k), Y(k), k === n - 2 ? X(n - 1) : midX(k), k === n - 2 ? Y(n - 1) : midY(k));
     ctx.stroke();
   } else {
     ctx.strokeStyle = st.c;
     ctx.fillStyle = st.c;
-    if (p.length === 3) {
+    const width = (pressure) => st.w * W * (0.4 + 0.8 * pressure);
+    if (n === 1) {
       ctx.beginPath();
-      ctx.arc(p[0] * W, p[1] * H, (st.w * W * (0.4 + 0.8 * p[2])) / 2, 0, Math.PI * 2);
+      ctx.arc(X(0), Y(0), width(p[2]) / 2, 0, Math.PI * 2);
       ctx.fill();
-    }
-    for (let i = 3; i < p.length; i += 3) {
-      ctx.lineWidth = st.w * W * (0.4 + 0.8 * ((p[i - 1] + p[i + 2]) / 2));
+    } else if (n === 2) {
+      ctx.lineWidth = width((p[2] + p[5]) / 2);
       ctx.beginPath();
-      ctx.moveTo(p[i - 3] * W, p[i - 2] * H);
-      ctx.lineTo(p[i] * W, p[i + 1] * H);
+      ctx.moveTo(X(0), Y(0));
+      ctx.lineTo(X(1), Y(1));
       ctx.stroke();
+    } else {
+      for (let k = 1; k < n - 1; k++) {
+        ctx.lineWidth = width(p[k * 3 + 2]);
+        ctx.beginPath();
+        if (k === 1) ctx.moveTo(X(0), Y(0));
+        else ctx.moveTo(midX(k - 1), midY(k - 1));
+        if (k === n - 2) ctx.quadraticCurveTo(X(k), Y(k), X(n - 1), Y(n - 1));
+        else ctx.quadraticCurveTo(X(k), Y(k), midX(k), midY(k));
+        ctx.stroke();
+      }
     }
   }
   ctx.restore();
