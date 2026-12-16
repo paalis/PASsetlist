@@ -28,6 +28,8 @@ struct PerformanceView: View {
     @State private var drawingNow = false
     @State private var saveTask: Task<Void, Never>?
     @State private var pageImage: UIImage?
+    @State private var renderer = PageRenderCache()
+    @State private var area: CGSize = .zero // plassen siden får på skjermen
     @State private var hint: String?
     @State private var showingSongs = false
     @State private var backTo: Int?
@@ -60,7 +62,7 @@ struct PerformanceView: View {
                             onZoom: { zoom = $0 })
                         .frame(width: geo.size.width, height: geo.size.height)
                         // Ny oppløsning når siden zoomes (trinnvis, så det ikke tegnes for ofte)
-                        .task(id: "\(pg.id)-\(Int(w))-\(zoomStep)") { await renderPage(pg, width: w * CGFloat(zoomStep)) }
+                        .task(id: "\(pg.id)-\(Int(w))-\(zoomStep)") { await renderPage(pg, area: geo.size, step: zoomStep) }
                     } else {
                         Text(loadingText).foregroundStyle(Theme.muted)
                     }
@@ -270,12 +272,27 @@ struct PerformanceView: View {
     /// 1, 2, 3 eller 4 – hvor skarpt notebildet tegnes når siden er zoomet.
     private var zoomStep: Int { min(4, max(1, Int(zoom.rounded(.up)))) }
 
-    private func renderPage(_ pg: NotePage, width: CGFloat) async {
-        let scale = UIScreen.main.scale
-        let pixels = min(width * scale, 4000) // tak for minnebruk
-        let image = pg.source.render(pg.index, width: pixels, song: pg.song, title: pg.title)
+    /// Bredden siden tegnes i (piksler) for gitt plass og zoomtrinn.
+    private func pixels(_ pg: NotePage, area: CGSize, step: Int = 1) -> CGFloat {
+        let a = pg.source.aspect(pg.index)
+        let w = max(1, min(area.width - 16, (area.height - 16) * a))
+        return min(w * CGFloat(step) * UIScreen.main.scale, 4000) // tak for minnebruk
+    }
+
+    private func renderPage(_ pg: NotePage, area: CGSize, step: Int) async {
+        self.area = area
+        let px = pixels(pg, area: area, step: step)
+        let image = await renderer.image(pg, pixels: px, keep: step == 1)
         guard pages.indices.contains(current), pages[current].id == pg.id else { return }
         pageImage = image
+        if step == 1 { prefetchNeighbors(area: area) }
+    }
+
+    /// Tegner neste og forrige side i bakgrunnen, så de er klare når man blar.
+    private func prefetchNeighbors(area: CGSize) {
+        for k in [current + 1, current - 1] where pages.indices.contains(k) {
+            renderer.prefetch(pages[k], pixels: pixels(pages[k], area: area))
+        }
     }
 
     private func togglePencilEraser() {
@@ -288,9 +305,10 @@ struct PerformanceView: View {
         current = max(0, min(pages.count - 1, i))
         undo = []
         loaded = false
-        pageImage = nil
         zoom = 1
         let pg = pages[current]
+        // Ferdigtegnet på forhånd? Da vises siden med en gang (ellers tom til den er tegnet).
+        pageImage = area == .zero ? nil : renderer.cached(pg, pixels: pixels(pg, area: area))
         strokes = store.localNotes(fileID: pg.file.id, page: pg.index)
         loaded = true
         if let remote = await store.refreshNotes(fileID: pg.file.id, page: pg.index), pages[current].id == pg.id, !drawingNow {

@@ -197,3 +197,78 @@ enum Ink {
         return CGRect(x: x0, y: y0, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2)
     }
 }
+
+/// Tegner notesider i bakgrunnen (ikke på hovedtråden, så berøring og Pencil aldri venter)
+/// og holder de siste ferdigtegnede sidene klare – gjeldende side og naboene – så det går
+/// fort å bla. Én side tegnes om gangen; samme side bestilt to ganger tegnes bare én gang.
+final class PageRenderCache: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "setlistlive.page-render", qos: .userInitiated)
+    private let lock = NSLock()
+    private var images: [String: UIImage] = [:]
+    private var order: [String] = [] // eldst først
+    private var waiting: [String: [(UIImage) -> Void]] = [:]
+    private let limit = 4 // ca. 15 MB per side på iPad – holder minnebruken nede
+
+    static func key(_ pg: NotePage, _ pixels: CGFloat) -> String { "\(pg.id)@\(Int(pixels.rounded()))" }
+
+    /// Ferdigtegnet side, hvis den finnes (straks, uten å vente).
+    func cached(_ pg: NotePage, pixels: CGFloat) -> UIImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        return images[Self.key(pg, pixels)]
+    }
+
+    /// Tegner siden (eller henter den ferdige). `keep: false` for skarpe zoom-bilder,
+    /// som ikke skal skyve nabosidene ut av hurtiglageret.
+    func image(_ pg: NotePage, pixels: CGFloat, keep: Bool = true) async -> UIImage {
+        await withCheckedContinuation { cont in
+            request(pg, pixels: pixels, keep: keep) { cont.resume(returning: $0) }
+        }
+    }
+
+    /// Tegner siden i bakgrunnen, klar til man blar dit.
+    func prefetch(_ pg: NotePage, pixels: CGFloat) {
+        request(pg, pixels: pixels, keep: true, done: nil)
+    }
+
+    func clear() {
+        lock.lock()
+        images = [:]
+        order = []
+        lock.unlock()
+    }
+
+    private func request(_ pg: NotePage, pixels: CGFloat, keep: Bool, done: ((UIImage) -> Void)?) {
+        let key = Self.key(pg, pixels)
+        lock.lock()
+        if let img = images[key] {
+            order.removeAll { $0 == key }
+            order.append(key)
+            lock.unlock()
+            done?(img)
+            return
+        }
+        if waiting[key] != nil { // tegnes allerede
+            if let done { waiting[key]?.append(done) }
+            lock.unlock()
+            return
+        }
+        waiting[key] = done.map { [$0] } ?? []
+        lock.unlock()
+
+        let source = pg.source, index = pg.index, song = pg.song, title = pg.title
+        queue.async { [self] in
+            let img = autoreleasepool { source.render(index, width: pixels, song: song, title: title) }
+            lock.lock()
+            if keep {
+                images[key] = img
+                order.removeAll { $0 == key }
+                order.append(key)
+                while order.count > limit { images[order.removeFirst()] = nil }
+            }
+            let callbacks = waiting.removeValue(forKey: key) ?? []
+            lock.unlock()
+            for cb in callbacks { cb(img) }
+        }
+    }
+}
