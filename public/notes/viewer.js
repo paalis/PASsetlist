@@ -185,6 +185,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   let unwatch = () => {};
   let renderToken = 0;
   let renderTask = null; // pågående PDF-tegning (avbrytes ved ny side)
+  let savePage = null; // siden notatene i `strokes` hører til
   let loaded = false; // notatene for siden er lastet – før det kan man ikke tegne (ellers kan lagrede notater overskrives)
   let size = { w: 1, h: 1, dpr: 1, res: 1 };
   // Zoom: siden forstørres med CSS (translate + scale rundt midten). Pennen treffer riktig
@@ -265,74 +266,181 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     return A4[0] / A4[1];
   }
 
-  async function render() {
-    const pg = pages[current];
-    if (!pg) return;
-    const token = ++renderToken;
-    if (renderTask) {
-      renderTask.cancel();
-      try {
-        await renderTask.promise;
-      } catch (_) {}
+  /** Sidens størrelse på skjermen (CSS-piksler) og pikseltetthet. */
+  function fit(pg) {
+    const r = stage.getBoundingClientRect();
+    const a = aspectOf(pg);
+    const w = Math.max(1, Math.min(r.width - 16, (r.height - 16) * a));
+    return { w, h: w / a, dpr: Math.min(window.devicePixelRatio || 1, 2) };
+  }
+
+  // Ferdigtegnede sider (gjeldende side og naboene), så det går fort å bla.
+  // Bare tre om gangen – iPad/Safari har en minnegrense for canvas.
+  const bitmaps = new Map(); // sideindeks -> { promise, canvas, task, dead }
+  const freeCanvas = (c) => {
+    if (c) {
+      c.width = 0; // gir minnet tilbake med en gang (Safari rydder ellers sent)
+      c.height = 0;
     }
-    if (token !== renderToken) return;
+  };
+
+  function dropBitmap(i) {
+    const e = bitmaps.get(i);
+    if (!e) return;
+    bitmaps.delete(i);
+    e.dead = true;
+    try {
+      e.task?.cancel();
+    } catch (_) {}
+    freeCanvas(e.canvas);
+  }
+
+  function clearBitmaps() {
+    for (const i of [...bitmaps.keys()]) dropBitmap(i);
+  }
+
+  /** Tegner side i (i full side-størrelse) – én gang, og gjenbrukes til siden er langt unna. */
+  function getBitmap(i) {
+    const known = bitmaps.get(i);
+    if (known) return known.promise;
+    const e = { canvas: null, task: null, dead: false };
+    const gone = () => Object.assign(new Error('avbrutt'), { name: 'RenderingCancelledException' });
+    e.promise = (async () => {
+      const pg = pages[i];
+      let pdfPage = null;
+      if (pg.kind === 'pdf') {
+        pdfPage = await pdfDocs.get(pg.file.id).getPage(pg.index + 1);
+        const vp = pdfPage.getViewport({ scale: 1 });
+        pg.aspect = vp.width / vp.height;
+      }
+      if (e.dead) throw gone();
+      const { w, h, dpr } = fit(pg);
+      const c = (e.canvas = document.createElement('canvas'));
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      if (pg.kind === 'pdf') {
+        e.task = pdfPage.render({ canvasContext: ctx, viewport: pdfPage.getViewport({ scale: c.width / pdfPage.getViewport({ scale: 1 }).width }) });
+        await e.task.promise;
+        e.task = null;
+      } else if (pg.kind === 'image') {
+        ctx.drawImage(images.get(pg.file.id), 0, 0, c.width, c.height);
+      } else {
+        drawTextPage(ctx, texts.get(pg.file.id)[pg.index], pg, c.width / A4[0]);
+      }
+      if (e.dead) throw gone();
+      return { canvas: c, w, h, dpr };
+    })();
+    e.promise.catch((err) => {
+      if (err?.name !== 'RenderingCancelledException') console.warn(err);
+      if (bitmaps.get(i) === e) dropBitmap(i);
+    });
+    bitmaps.set(i, e);
+    return e.promise;
+  }
+
+  // Tegn nabosidene i bakgrunnen (neste først) når siden står stille
+  let prerenderTimer = 0;
+  function prerender() {
+    clearTimeout(prerenderTimer);
+    prerenderTimer = setTimeout(async () => {
+      for (const i of [current + 1, current - 1]) {
+        if (closed || i < 0 || i >= pages.length) continue;
+        try {
+          await getBitmap(i);
+        } catch (_) {}
+      }
+    }, 30);
+  }
+
+  function setCanvasSize(c, wpx, hpx) {
+    if (c.width !== wpx || c.height !== hpx) {
+      c.width = wpx;
+      c.height = hpx;
+    } else {
+      c.getContext('2d').clearRect(0, 0, wpx, hpx);
+    }
+  }
+
+  function showBitmap(src, s) {
+    size = s;
+    pageEl.style.width = `${s.w}px`;
+    pageEl.style.height = `${s.h}px`;
+    for (const c of [cPage, cInk, cLive]) setCanvasSize(c, src.width, src.height);
+    cPage.getContext('2d').drawImage(src, 0, 0);
+    redrawInk();
+    drawLive();
+  }
+
+  function updateHeader(pg) {
     $('.viewer-title b').textContent = `${pg.song}. ${pg.title} ▾`;
     $('.viewer-title small').textContent = pg.next ? `Neste: ${pg.next}` : 'Siste låt';
     $('.viewer-count').textContent = `${current + 1}/${pages.length}`;
     root.querySelector('[data-v="prev"]').disabled = current === 0;
     root.querySelector('[data-v="next"]').disabled = current === pages.length - 1;
+  }
 
-    let pdfPage = null;
-    if (pg.kind === 'pdf') {
-      pdfPage = await pdfDocs.get(pg.file.id).getPage(pg.index + 1);
-      const vp = pdfPage.getViewport({ scale: 1 });
-      pg.aspect = vp.width / vp.height;
+  async function render() {
+    const pg = pages[current];
+    if (!pg) return;
+    const i = current;
+    const token = ++renderToken;
+    if (renderTask) renderTask.cancel(); // en skarpere zoom-tegning som ikke lenger trengs
+    updateHeader(pg);
+    // Fjern sider som er langt unna, så minnet holder
+    for (const k of [...bitmaps.keys()]) if (Math.abs(k - i) > 1) dropBitmap(k);
+
+    let bm;
+    try {
+      bm = await getBitmap(i);
+    } catch (_) {
+      return;
     }
     if (token !== renderToken) return;
+    if (zoom <= 1.01) {
+      showBitmap(bm.canvas, { w: bm.w, h: bm.h, dpr: bm.dpr, res: bm.dpr });
+      prerender();
+      return;
+    }
 
-    // Tilpass siden til skjermen
-    const r = stage.getBoundingClientRect();
-    const a = aspectOf(pg);
-    const w = Math.max(1, Math.min(r.width - 16, (r.height - 16) * a));
-    const h = w / a;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // Skarpere når siden er zoomet – med tak på antall piksler (Safari har en minnegrense for canvas)
+    // Zoomet: tegn skarpere – med tak på antall piksler (Safari har en minnegrense for canvas)
+    const { w, h, dpr } = bm;
     const res = dpr * Math.min(zoom, Math.max(1, Math.sqrt(12e6 / (w * h * dpr * dpr))));
-    size = { w, h, dpr, res };
-    pageEl.style.width = `${w}px`;
-    pageEl.style.height = `${h}px`;
-
-    // Tegnes ferdig utenfor skjermen først, så siden ikke blinker hvitt ved ny oppløsning
+    if (Math.abs(res - size.res) < 0.05 && size.w === w) return;
+    if (pg.kind !== 'pdf') {
+      // Bilder og tekst: tegn rett inn i sidelerretet
+      const off = document.createElement('canvas');
+      off.width = Math.round(w * res);
+      off.height = Math.round(h * res);
+      const ctx = off.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, off.width, off.height);
+      if (pg.kind === 'image') ctx.drawImage(images.get(pg.file.id), 0, 0, off.width, off.height);
+      else drawTextPage(ctx, texts.get(pg.file.id)[pg.index], pg, off.width / A4[0]);
+      showBitmap(off, { w, h, dpr, res });
+      freeCanvas(off);
+      return;
+    }
+    const pdfPage = await pdfDocs.get(pg.file.id).getPage(pg.index + 1);
+    if (token !== renderToken) return;
     const off = document.createElement('canvas');
     off.width = Math.round(w * res);
     off.height = Math.round(h * res);
     const ctx = off.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, off.width, off.height);
-    if (pg.kind === 'pdf') {
-      const vp = pdfPage.getViewport({ scale: off.width / pdfPage.getViewport({ scale: 1 }).width });
-      renderTask = pdfPage.render({ canvasContext: ctx, viewport: vp });
-      try {
-        await renderTask.promise;
-      } catch (err) {
-        if (err?.name !== 'RenderingCancelledException') console.warn(err);
-        return;
-      } finally {
-        renderTask = null;
-      }
-    } else if (pg.kind === 'image') {
-      ctx.drawImage(images.get(pg.file.id), 0, 0, off.width, off.height);
-    } else {
-      drawTextPage(ctx, texts.get(pg.file.id)[pg.index], pg, off.width / A4[0]);
+    const task = (renderTask = pdfPage.render({ canvasContext: ctx, viewport: pdfPage.getViewport({ scale: off.width / pdfPage.getViewport({ scale: 1 }).width }) }));
+    try {
+      await task.promise;
+      if (token === renderToken && zoom > 1.01) showBitmap(off, { w, h, dpr, res });
+    } catch (err) {
+      if (err?.name !== 'RenderingCancelledException') console.warn(err);
+    } finally {
+      if (renderTask === task) renderTask = null;
+      freeCanvas(off);
     }
-    if (token !== renderToken) return;
-    for (const c of [cPage, cInk, cLive]) {
-      c.width = off.width;
-      c.height = off.height;
-    }
-    cPage.getContext('2d').drawImage(off, 0, 0);
-    redrawInk();
-    drawLive();
   }
 
   /* ----- Zoom ----- */
@@ -415,38 +523,35 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
 
   /* ----- Laste og lagre notater for siden ----- */
 
-  async function showPage(i) {
-    await flushSave();
+  // Notatene hentes via sanntidslytteren: først fra lokal lagring (straks), så fra serveren.
+  // Siden vises uten å vente på nettet; tegning åpnes når vi vet hva som ligger der fra før.
+  function showPage(i) {
+    flushSave(); // lagres i bakgrunnen – sidebyttet venter ikke på nettet
     unwatch();
     current = Math.max(0, Math.min(pages.length - 1, i));
     resetZoom();
     strokes = [];
     undo = [];
     loaded = false;
+    dirty = false;
     const pg = pages[current];
-    try {
-      await render();
-    } catch (err) {
-      console.warn(err);
-    }
-    let remote;
-    try {
-      remote = await cloud.loadAnnotations(pg.file.id, pg.index);
-    } catch (_) {
-      remote = null; // ikke lastet – tegning forblir sperret så ingenting overskrives
-    }
-    if (pages[current] !== pg) return;
-    if (remote) {
-      strokes = remote;
-      loaded = true;
-    }
-    redrawInk();
-    unwatch = cloud.watchAnnotations(pg.file.id, pg.index, (remote) => {
-      if (pages[current] !== pg || drawing || dirty) return; // egne endringer går foran
+    savePage = pg;
+    unwatch = cloud.watchAnnotations(pg.file.id, pg.index, (remote, meta = {}) => {
+      if (pages[current] !== pg) return;
+      if (loaded && (drawing || dirty)) return; // egne endringer går foran
+      // Ikke i lokal lagring ennå: vent på serveren, ellers kan lagrede notater overskrives
+      if (!loaded && meta.fromCache && !meta.exists) return;
       strokes = remote;
       loaded = true;
       redrawInk();
     });
+    redrawInk();
+    // Varm opp notatene for nabosidene, så de ligger lokalt når man blar dit
+    for (const k of [current + 1, current - 1]) {
+      const n = pages[k];
+      if (n) cloud.loadAnnotations(n.file.id, n.index).catch(() => {});
+    }
+    return render().catch((err) => console.warn(err));
   }
 
   function scheduleSave() {
@@ -455,19 +560,20 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     saveTimer = setTimeout(flushSave, 700);
   }
 
-  async function flushSave() {
+  /** Lagrer notatene for siden de hører til. Venter ikke på serveren: Firestore legger
+      endringen i lokal lagring med en gang og sender den når nettet tillater det. */
+  function flushSave() {
     clearTimeout(saveTimer);
-    if (!dirty) return;
+    if (!dirty || !savePage) return Promise.resolve();
     dirty = false;
-    const pg = pages[current];
-    try {
-      await cloud.saveAnnotations(pg.file.id, pg.index, strokes);
-    } catch (err) {
-      dirty = true;
+    const pg = savePage;
+    const data = strokes;
+    return cloud.saveAnnotations(pg.file.id, pg.index, data).catch((err) => {
+      if (savePage === pg && !dirty) dirty = true; // prøv igjen ved neste lagring
       msg.textContent = `Notatene ble ikke lagret: ${err.message}`;
       msg.hidden = false;
       setTimeout(() => (msg.hidden = true), 4000);
-    }
+    });
   }
 
   function go(delta) {
@@ -893,6 +999,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resetZoom();
+      clearBitmaps();
       render();
     }, 120);
   };
@@ -901,8 +1008,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   async function close() {
     if (closed) return;
     closed = true;
-    await flushSave();
+    flushSave();
     unwatch();
+    clearTimeout(prerenderTimer);
+    clearBitmaps();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
     for (const img of images.values()) URL.revokeObjectURL(img.src);

@@ -167,10 +167,18 @@ async function start() {
     return setDoc(annRef(fileId, page), clean({ fileId, page, strokes, updatedAt: Date.now() }));
   }
 
-  /** Sanntid: kaller cb(strokes) når andre i bandet endrer notatene på siden. */
+  /** Sanntid: kaller cb(strokes, { fromCache, exists }) – først fra lokal lagring (straks),
+      så fra serveren, og igjen når andre i bandet endrer notatene på siden. */
   function watchAnnotations(fileId, page, cb) {
-    if (!space) return () => {};
-    return onSnapshot(annRef(fileId, page), (snap) => cb(snap.exists() ? snap.data().strokes || [] : []), () => {});
+    if (!space) {
+      cb([], { fromCache: false, exists: false });
+      return () => {};
+    }
+    return onSnapshot(
+      annRef(fileId, page),
+      (snap) => cb(snap.exists() ? snap.data().strokes || [] : [], { fromCache: snap.metadata.fromCache, exists: snap.exists() }),
+      () => {}
+    );
   }
 
   async function deleteAnnotationsFor(fileId) {
