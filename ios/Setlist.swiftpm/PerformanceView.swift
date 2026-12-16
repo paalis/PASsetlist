@@ -8,7 +8,7 @@ import UIKit
 ///  - To fingre zoomer, én finger flytter siden når den er zoomet, dobbelttrykk zoomer inn/ut.
 ///  - Dobbelttrykk på Apple Pencil bytter mellom viskelær og penn.
 ///  - «Tegn med finger» lar fingeren (og musen i simulatoren) tegne; da flyttes siden med to fingre.
-///  - Pedal/tastatur: → ↓ mellomrom = neste, ← ↑ = forrige.
+///  - Bluetooth-pedal/tastatur: → ↓ PgDn mellomrom Enter = neste, ← ↑ PgUp Backspace = forrige, Esc = lukk.
 @MainActor
 struct PerformanceView: View {
     let setlist: Setlist
@@ -38,7 +38,6 @@ struct PerformanceView: View {
     @State private var toolBeforeEraser = "pen"
     @AppStorage("inkPenSize") private var penSize = 1
     @AppStorage("inkMarkerSize") private var markerSize = 1
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,7 +58,8 @@ struct PerformanceView: View {
                                            onStroke: commit, onErase: erase, onBegin: beginEdit, onDrawingChange: { drawingNow = $0 },
                                            onSwipe: { go($0) }, onTap: { x in if x < 0.3 { go(-1) } else if x > 0.7 { go(1) } else { toolHint() } },
                                            onPencil: { pencilSeen = true }, onPencilDoubleTap: togglePencilEraser),
-                            onZoom: { zoom = $0 })
+                            onZoom: { zoom = $0 },
+                            onKey: handleKey)
                         .frame(width: geo.size.width, height: geo.size.height)
                         // Ny oppløsning når siden zoomes (trinnvis, så det ikke tegnes for ofte)
                         .task(id: "\(pg.id)-\(Int(w))-\(zoomStep)") { await renderPage(pg, area: geo.size, step: zoomStep) }
@@ -111,17 +111,9 @@ struct PerformanceView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .focusable()
-        .focused($focused)
-        .onKeyPress(keys: [.rightArrow, .downArrow, .space, .pageDown]) { _ in go(1); return .handled }
-        .onKeyPress(keys: [.leftArrow, .upArrow, .pageUp]) { _ in go(-1); return .handled }
-        .onKeyPress(.escape) {
-            if showingSongs { withAnimation { showingSongs = false } } else { close() }
-            return .handled
-        }
         .task { await buildPages() }
         .task(id: current) { await pollRemote() }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; focused = true }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
@@ -316,6 +308,15 @@ struct PerformanceView: View {
         }
     }
 
+    /// Pedal/tastatur: 1 = neste side, -1 = forrige, 0 = Esc.
+    private func handleKey(_ key: Int) {
+        if key == 0 {
+            if showingSongs { withAnimation { showingSongs = false } } else { close() }
+        } else {
+            go(key)
+        }
+    }
+
     private func go(_ delta: Int) {
         let to = current + delta
         guard to >= 0, to < pages.count, !drawingNow else { return }
@@ -501,16 +502,19 @@ struct NotePageCanvas: UIViewRepresentable {
     var strokes: [Stroke]
     var ink: InkConfig
     var onZoom: (CGFloat) -> Void
+    var onKey: (Int) -> Void = { _ in }
 
     func makeUIView(context: Context) -> ZoomPageView { ZoomPageView() }
 
     func updateUIView(_ v: ZoomPageView, context: Context) {
         v.onZoom = onZoom
+        v.onKey = onKey
         v.setPage(id: pageID, size: pageSize)
         if v.imageView.image !== image { v.imageView.image = image }
         v.ink.config = ink
         v.ink.setStrokes(strokes)
         v.updateGestures()
+        v.claimKeys()
     }
 }
 
@@ -519,6 +523,7 @@ final class ZoomPageView: UIScrollView, UIScrollViewDelegate {
     let imageView = UIImageView()
     let ink = InkView()
     var onZoom: ((CGFloat) -> Void)?
+    var onKey: ((Int) -> Void)?
     private var pageID = ""
     private var pageSize = CGSize.zero
 
@@ -532,6 +537,7 @@ final class ZoomPageView: UIScrollView, UIScrollViewDelegate {
         showsVerticalScrollIndicator = false
         contentInsetAdjustmentBehavior = .never
         delaysContentTouches = false
+        allowsKeyboardScrolling = false // piltastene blar i notene, de skal ikke flytte siden
         backgroundColor = .clear
         // Bare fingre styrer zoom og flytting – pennen skal alltid tegne
         let fingers = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
@@ -561,6 +567,61 @@ final class ZoomPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Bluetooth-pedal og tastatur
+    // Tastene tas imot her (UIKit), ikke via SwiftUI-fokus: fokuset kan forsvinne når man
+    // trykker på knapper eller åpner låtlisten, og da sluttet pedalen å virke.
+    // Siden henter tilbake tastene ved hver oppdatering og hver berøring.
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    func claimKeys() {
+        guard window != nil, !isFirstResponder else { return }
+        becomeFirstResponder()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.claimKeys() } }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        claimKeys()
+        super.touchesBegan(touches, with: event)
+    }
+
+    /// De fleste pedaler (AirTurn, PageFlip, iRig BlueTurn m.fl.) sender piltaster eller
+    /// Page Up/Down i tastaturmodus; noen sender mellomrom, Enter eller Backspace.
+    private static let nextKeys: Set<UIKeyboardHIDUsage> = [
+        .keyboardRightArrow, .keyboardDownArrow, .keyboardPageDown, .keyboardSpacebar,
+        .keyboardReturnOrEnter, .keypadEnter, .keyboardReturn,
+    ]
+    private static let prevKeys: Set<UIKeyboardHIDUsage> = [
+        .keyboardLeftArrow, .keyboardUpArrow, .keyboardPageUp, .keyboardDeleteOrBackspace,
+    ]
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var rest = Set<UIPress>()
+        for press in presses {
+            guard let code = press.key?.keyCode, press.key?.modifierFlags.contains(.command) != true else {
+                rest.insert(press)
+                continue
+            }
+            if Self.nextKeys.contains(code) { onKey?(1) }
+            else if Self.prevKeys.contains(code) { onKey?(-1) }
+            else if code == .keyboardEscape { onKey?(0) }
+            else { rest.insert(press) }
+        }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { p in
+            guard let code = p.key?.keyCode else { return true }
+            return !(Self.nextKeys.contains(code) || Self.prevKeys.contains(code) || code == .keyboardEscape)
+        }
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
 
     var zoomed: Bool { zoomScale > 1.01 }
 
