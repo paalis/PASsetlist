@@ -109,6 +109,33 @@ enum Ink {
     static let markerSizes: [(name: String, w: Double)] = [("Smal", 0.012), ("Middels", 0.022), ("Bred", 0.036)]
     static let colors: [(name: String, hex: String)] = [("Rød", "#e5243b"), ("Blå", "#1f6feb"), ("Svart", "#111111")]
 
+    /// Fjerner punkter som ligger tettere enn `minDist` (sidepunkter) fra forrige beholdte punkt –
+    /// pennen gir opptil 240 punkter i sekundet, langt flere enn som synes. Første og siste
+    /// punkt beholdes alltid, og punkter der trykket endrer seg merkbart. Samme som nettsiden.
+    static func thin(_ p: [Double], width: Double, height: Double, minDist: Double) -> [Double] {
+        guard p.count > 6 else { return p }
+        var out = Array(p[0..<3])
+        var i = 3
+        while i < p.count - 3 {
+            let j = out.count - 3
+            let dx = (p[i] - out[j]) * width
+            let dy = (p[i + 1] - out[j + 1]) * height
+            if (dx * dx + dy * dy).squareRoot() >= minDist || abs(p[i + 2] - out[j + 2]) >= 0.08 {
+                out.append(contentsOf: p[i..<(i + 3)])
+            }
+            i += 3
+        }
+        out.append(contentsOf: p[(p.count - 3)...])
+        return out
+    }
+
+    /// Omtrentlig størrelse i Firestore. Maks 1 MiB per side (ett dokument) og 3000 streker.
+    static func noteBytes(_ strokes: [Stroke]) -> Int { strokes.reduce(0) { $0 + 80 + $1.p.count * 8 } }
+    static let noteWarn = 800_000
+    static let noteThin = 900_000
+    static let noteMax = 1_000_000
+    static let maxStrokes = 3000
+
     static func uiColor(_ css: String) -> UIColor {
         let v = UInt32(css.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x111111
         return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)

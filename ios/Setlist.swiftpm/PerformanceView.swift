@@ -379,7 +379,25 @@ struct PerformanceView: View {
 
     private func commit(_ stroke: Stroke) {
         strokes.append(stroke)
+        checkNoteSize()
         scheduleSave()
+    }
+
+    /// Firestore tar maks 1 MiB per side. Nær grensen tynnes strekene litt mer (synes ikke);
+    /// er siden likevel for full, sies det fra – notatene lagres da bare på denne iPaden.
+    private func checkNoteSize() {
+        guard pages.indices.contains(current) else { return }
+        if Ink.noteBytes(strokes) > Ink.noteThin {
+            let a = pages[current].source.aspect(pages[current].index)
+            let W = 1000.0, H = 1000.0 / Double(a) // sidepunkter i omtrent skjermstørrelse
+            strokes = strokes.map { var s = $0; s.p = Ink.thin(s.p, width: W, height: H, minDist: 1.2); return s }
+        }
+        let bytes = Ink.noteBytes(strokes)
+        if bytes > Ink.noteMax || strokes.count > Ink.maxStrokes {
+            showHint("For mange notater på siden til å deles med bandet – visk ut noe")
+        } else if bytes > Ink.noteWarn {
+            showHint("Siden er snart full av notater")
+        }
     }
 
     private func erase(_ remaining: [Stroke]) {
@@ -763,6 +781,11 @@ final class InkView: UIView, UIPencilInteractionDelegate {
     private var erasing = false
     private var swipeStart: CGPoint?
     private var zoom: CGFloat = 1
+    // Håndflate: når Apple Pencil er i bruk, blar ikke fingertrykk i kantene (håndflaten som
+    // legges ned før pennen treffer, ga utilsiktede sidebytter). Sveip blar fortsatt, men ikke
+    // rett etter at pennen har vært i bruk.
+    private var pencilSeen = false
+    private var lastPencil: CFTimeInterval = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -840,7 +863,11 @@ final class InkView: UIView, UIPencilInteractionDelegate {
         if activeTouch != nil { return } // tegner allerede – ignorer håndflate og andre fingre
         let pencil = touches.first { $0.type == .pencil }
         guard let t = pencil ?? touches.first else { return }
-        if t.type == .pencil { config.onPencil() }
+        if t.type == .pencil {
+            config.onPencil()
+            pencilSeen = true
+            lastPencil = CACurrentMediaTime()
+        }
         if draws(t) {
             activeTouch = t
             swipeStart = nil
@@ -880,7 +907,9 @@ final class InkView: UIView, UIPencilInteractionDelegate {
         guard let config else { return }
         if let t = activeTouch {
             guard touches.contains(t) else { return }
-            if let s = current {
+            if var s = current {
+                let W = Double(max(1, bounds.width)), H = Double(max(1, bounds.height))
+                s.p = Ink.thin(s.p, width: W, height: H, minDist: 0.6 / Double(zoom))
                 strokes.append(s)
                 committed.strokes = strokes
                 committed.setNeedsDisplay(Ink.bounds(s, in: bounds))
@@ -893,8 +922,12 @@ final class InkView: UIView, UIPencilInteractionDelegate {
         if let start = swipeStart, !zoomed {
             let end = t.location(in: self)
             let dx = end.x - start.x, dy = end.y - start.y
-            if abs(dx) > 50 && abs(dx) > abs(dy) { config.onSwipe(dx < 0 ? 1 : -1) }
-            else if abs(dx) < 10 && abs(dy) < 10 { config.onTap(end.x / max(CGFloat(1), bounds.width)) }
+            let palmGuard = pencilSeen && t.type != .pencil
+            if abs(dx) > 50 && abs(dx) > abs(dy) {
+                if !(palmGuard && CACurrentMediaTime() - lastPencil < 0.7) { config.onSwipe(dx < 0 ? 1 : -1) }
+            } else if abs(dx) < 10 && abs(dy) < 10 && !palmGuard {
+                config.onTap(end.x / max(CGFloat(1), bounds.width))
+            }
         }
         swipeStart = nil
     }
@@ -917,7 +950,10 @@ final class InkView: UIView, UIPencilInteractionDelegate {
         live.setNeedsDisplay(lastDirty.isNull ? bounds : lastDirty)
         lastDirty = .null
         config?.onDrawingChange(false)
-        if wasPencil { onPencilStroke?(false) }
+        if wasPencil {
+            onPencilStroke?(false)
+            lastPencil = CACurrentMediaTime()
+        }
     }
 
     /// Tegner bare området rundt de nyeste punktene på nytt.

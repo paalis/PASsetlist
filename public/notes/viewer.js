@@ -109,6 +109,29 @@ function drawStroke(ctx, st, W, H) {
  * @param opts.fileKind    (type, navn) -> 'pdf' | 'image' | 'text' | null
  * @param opts.textLayout  (tekst) -> sider med linjer (samme oppsett som noteheftet)
  */
+/** Fjerner punkter som ligger tettere enn `minPx` (sidepiksler) fra forrige beholdte punkt –
+    pennen gir opptil 240 punkter i sekundet, langt flere enn som synes. Første og siste punkt
+    beholdes alltid, og punkter der trykket endrer seg merkbart. */
+export function thinPoints(p, W, H, minPx) {
+  if (p.length <= 6) return p;
+  const out = p.slice(0, 3);
+  for (let i = 3; i < p.length - 3; i += 3) {
+    const j = out.length - 3;
+    if (Math.hypot((p[i] - out[j]) * W, (p[i + 1] - out[j + 1]) * H) >= minPx || Math.abs(p[i + 2] - out[j + 2]) >= 0.08) {
+      out.push(p[i], p[i + 1], p[i + 2]);
+    }
+  }
+  out.push(p[p.length - 3], p[p.length - 2], p[p.length - 1]);
+  return out;
+}
+
+// Firestore tillater maks 1 MiB per dokument (én side med notater) og 3000 streker (reglene)
+const noteBytes = (list) => list.reduce((n, st) => n + 80 + st.p.length * 8, 0);
+const NOTE_WARN = 800000;
+const NOTE_THIN = 900000;
+const NOTE_MAX = 1000000;
+const MAX_STROKES = 3000;
+
 export async function openViewer({ sl, startFileId = null, startItemId = null, fileKind, textLayout }) {
   const cloud = window.cloud;
   const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -608,13 +631,30 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (!dirty || !savePage) return Promise.resolve();
     dirty = false;
     const pg = savePage;
-    const data = strokes;
+    let data = strokes;
+    if (noteBytes(data) > NOTE_THIN) {
+      // Nær grensen: tynn ut alle strekene på siden litt mer (synes ikke)
+      data = data.map((st) => ({ ...st, p: thinPoints(st.p, size.w, size.h, 1) }));
+      if (pages[current] === pg) strokes = data;
+    }
+    const bytes = noteBytes(data);
+    if (bytes > NOTE_MAX || data.length > MAX_STROKES) {
+      showNote('For mange notater på denne siden til at de kan lagres. Visk ut noe (eller angre), så lagres siden igjen.', 8000);
+      return Promise.resolve();
+    }
+    if (bytes > NOTE_WARN) showNote('Denne siden er snart full av notater – visk gjerne ut det du ikke trenger.', 5000);
     return cloud.saveAnnotations(pg.file.id, pg.index, data).catch((err) => {
       if (savePage === pg && !dirty) dirty = true; // prøv igjen ved neste lagring
-      msg.textContent = `Notatene ble ikke lagret: ${err.message}`;
-      msg.hidden = false;
-      setTimeout(() => (msg.hidden = true), 4000);
+      showNote(`Notatene ble ikke lagret: ${err.message}`, 4000);
     });
+  }
+
+  let noteTimer = 0;
+  function showNote(text, ms) {
+    msg.textContent = text;
+    msg.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => (msg.hidden = true), ms);
   }
 
   function go(delta) {
@@ -714,6 +754,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
 
   pageEl.addEventListener('pointerdown', (e) => {
     const draws = e.pointerType === 'pen' || (e.pointerType === 'mouse' && mouseDraw && e.button === 0);
+    if (e.pointerType === 'pen') {
+      penSeen = true;
+      lastPen = performance.now();
+    }
     if (draws) {
       e.preventDefault();
       if (!loaded) return;
@@ -752,6 +796,8 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       return;
     }
     if (!drawing) return;
+    lastPen = performance.now();
+    drawing.p = thinPoints(drawing.p, size.w, size.h, 0.6 / zoom);
     strokes = [...strokes, drawing];
     drawing = null;
     drawLive();
@@ -764,6 +810,11 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   // Fingre (og mus når «Tegn» er av): sveip/trykk i kantene blar, to fingre zoomer,
   // én finger flytter siden når den er zoomet, dobbelttrykk zoomer inn/ut.
   const fingers = new Map(); // pointerId -> { x, y }
+  // Håndflate: når Apple Pencil er i bruk, blar ikke fingertrykk i kantene (håndflaten som
+  // legges ned før pennen treffer, ga utilsiktede sidebytter). Sveip blar fortsatt, men ikke
+  // rett etter at pennen har vært i bruk.
+  let penSeen = false;
+  let lastPen = 0;
   let pinch = null;
   let pan = null;
   let lastTap = null;
@@ -847,8 +898,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       lastTap = { t: now, x: e.clientX, y: e.clientY };
     }
     if (zoom > 1.01) return; // zoomet: fingeren flytter siden, blar ikke
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) return go(dx < 0 ? 1 : -1);
-    if (tap && onPage) {
+    const palmGuard = penSeen && e.pointerType === 'touch';
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      if (palmGuard && performance.now() - lastPen < 700) return;
+      return go(dx < 0 ? 1 : -1);
+    }
+    if (tap && onPage && !palmGuard) {
       const r = stage.getBoundingClientRect();
       const rel = (e.clientX - r.left) / r.width;
       if (rel < 0.3) go(-1);
@@ -1025,8 +1080,14 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   function onKey(e) {
     if (e.target.closest?.('input, textarea')) return;
     if (!songsPanel.hidden && e.key !== 'Escape') return; // piltaster i låtlisten styrer fokus
-    if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) (e.preventDefault(), go(1));
-    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) (e.preventDefault(), go(-1));
+    // Pedaler sender piltaster, Page Up/Down, mellomrom, Enter eller Backspace.
+    // Holdes pedalen/tasten nede, gjentar nettleseren tastetrykket – da blas det bare én side.
+    const NEXT = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'];
+    const PREV = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'];
+    if (NEXT.includes(e.key) || PREV.includes(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) go(NEXT.includes(e.key) ? 1 : -1);
+    }
     else if (e.key === 'Escape' && !sizePop.hidden) toggleSizePop(false);
     else if (e.key === 'Escape') (songsPanel.hidden ? close() : toggleSongs(false));
     else if (e.key === '+' || e.key === '=') (e.preventDefault(), zoomAt(zoom * 1.5));
@@ -1047,6 +1108,15 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   };
   window.addEventListener('resize', onResize);
 
+  // Skjermlåsen slippes når man bytter app eller låser skjermen – be om den igjen ved retur
+  async function keepAwake() {
+    if (closed || document.visibilityState !== 'visible' || (wakeLock && !wakeLock.released)) return;
+    try {
+      wakeLock = await navigator.wakeLock?.request('screen');
+    } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+
   async function close() {
     if (closed) return;
     closed = true;
@@ -1056,6 +1126,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     clearBitmaps();
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', keepAwake);
     for (const img of images.values()) URL.revokeObjectURL(img.src);
     for (const pdf of pdfDocs.values()) pdf.destroy?.();
     try {
@@ -1071,9 +1142,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   try {
     root.requestFullscreen?.().catch(() => {});
   } catch (_) {}
-  try {
-    wakeLock = await navigator.wakeLock?.request('screen');
-  } catch (_) {}
+  await keepAwake();
 
   // Ikke vent på alle filene: siden man åpner vises så snart den er hentet
   buildPages()
