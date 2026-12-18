@@ -202,57 +202,98 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   const images = new Map();
   const texts = new Map();
 
-  async function buildPages() {
+  // Filene hentes i rekkefølge etter avstand fra siden man åpner: først den, så nabolåtene
+  // utover. Siden vises så snart den er klar; resten kommer til mens man ser på den.
+  let loading = true;
+  let shown = false;
+
+  function fileSlots() {
+    const slots = [];
     let n = 0;
-    const songs = [];
-    for (const item of sl.items) {
+    for (const [idx, item] of sl.items.entries()) {
       if (item.type !== 'song') continue;
       n++;
-      if ((item.files || []).length) songs.push({ n, item });
+      if (!(item.files || []).length) continue;
+      const nextSong = sl.items.slice(idx + 1).find((i) => i.type === 'song');
+      for (const f of item.files) slots.push({ n, item, next: nextSong?.title || '', file: f, pages: null });
     }
-    const total = songs.reduce((t, s) => t + s.item.files.length, 0);
-    let done = 0;
-    for (const [si, song] of songs.entries()) {
-      const nextSong = sl.items.slice(sl.items.indexOf(song.item) + 1).find((i) => i.type === 'song');
-      for (const f of song.item.files) {
-        msg.textContent = `Henter noter … ${++done}/${total}`;
-        const kind = fileKind(f.type, f.name);
-        let count = 0;
-        try {
-          const blob = await cloud.fetchFile(f.id);
-          if (kind === 'pdf') {
-            const lib = await loadPdfJs();
-            const pdf = await lib.getDocument({
-              data: new Uint8Array(await blob.arrayBuffer()),
-              cMapUrl: `${PDFJS}cmaps/`,
-              cMapPacked: true,
-              standardFontDataUrl: `${PDFJS}standard_fonts/`,
-              isEvalSupported: false,
-            }).promise;
-            pdfDocs.set(f.id, pdf);
-            count = pdf.numPages;
-          } else if (kind === 'image') {
-            const url = URL.createObjectURL(blob);
-            const img = new Image();
-            img.src = url;
-            await img.decode();
-            images.set(f.id, img);
-            count = 1;
-          } else if (kind === 'text') {
-            const layout = textLayout(await blob.text());
-            texts.set(f.id, layout);
-            count = layout.length;
-          }
-        } catch (err) {
-          console.warn('Kunne ikke laste', f.name, err);
-        }
-        for (let i = 0; i < count; i++) {
-          pages.push({ song: song.n, itemId: song.item.id, title: song.item.title || '–', next: nextSong?.title || '', file: f, kind, index: i });
-        }
+    return slots;
+  }
+
+  async function loadSlot(slot) {
+    const f = slot.file;
+    const kind = fileKind(f.type, f.name);
+    let count = 0;
+    try {
+      const blob = await cloud.fetchFile(f.id);
+      if (kind === 'pdf') {
+        const lib = await loadPdfJs();
+        const pdf = await lib.getDocument({
+          data: new Uint8Array(await blob.arrayBuffer()),
+          cMapUrl: `${PDFJS}cmaps/`,
+          cMapPacked: true,
+          standardFontDataUrl: `${PDFJS}standard_fonts/`,
+          isEvalSupported: false,
+        }).promise;
+        if (closed) return pdf.destroy?.();
+        pdfDocs.set(f.id, pdf);
+        count = pdf.numPages;
+      } else if (kind === 'image') {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        images.set(f.id, img);
+        count = 1;
+      } else if (kind === 'text') {
+        const layout = textLayout(await blob.text());
+        texts.set(f.id, layout);
+        count = layout.length;
       }
-      if (closed) return;
-      void si;
+    } catch (err) {
+      console.warn('Kunne ikke laste', f.name, err);
     }
+    slot.pages = Array.from({ length: count }, (_, i) => ({
+      song: slot.n, itemId: slot.item.id, title: slot.item.title || '–', next: slot.next, file: f, kind, index: i,
+    }));
+  }
+
+  async function buildPages() {
+    const slots = fileSlots();
+    if (!slots.length) return;
+    let first = startItemId ? slots.findIndex((s) => s.item.id === startItemId) : startFileId ? slots.findIndex((s) => s.file.id === startFileId) : 0;
+    if (first < 0) first = 0;
+    // Den åpnede filen først, så annenhver vei utover: +1, −1, +2, −2 …
+    const order = [first];
+    for (let d = 1; order.length < slots.length; d++) {
+      if (first + d < slots.length) order.push(first + d);
+      if (first - d >= 0) order.push(first - d);
+    }
+    let done = 0;
+    for (const k of order) {
+      if (closed) return;
+      if (!shown) msg.textContent = `Henter noter … ${done + 1}/${slots.length}`;
+      await loadSlot(slots[k]);
+      done++;
+      if (closed) return;
+      // Bygg sidelisten på nytt i setlistens rekkefølge – gjeldende side beholdes
+      const cur = pages[current];
+      pages = slots.flatMap((s) => s.pages || []);
+      loading = done < slots.length;
+      if (!shown) {
+        if (!slots[k].pages.length) continue;
+        shown = true;
+        msg.hidden = true;
+        showPage(pages.indexOf(slots[k].pages[0]));
+      } else {
+        current = Math.max(0, pages.indexOf(cur));
+        updateHeader(pages[current]);
+        if (!songsPanel.hidden) renderSongList();
+        prerender(); // en naboside kan ha kommet til
+      }
+    }
+    loading = false;
+    if (shown) updateHeader(pages[current]);
   }
 
   /* ----- Størrelse og tegning av siden ----- */
@@ -276,7 +317,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
 
   // Ferdigtegnede sider (gjeldende side og naboene), så det går fort å bla.
   // Bare tre om gangen – iPad/Safari har en minnegrense for canvas.
-  const bitmaps = new Map(); // sideindeks -> { promise, canvas, task, dead }
+  const bitmaps = new Map(); // side (objekt) -> { promise, canvas, task, dead } – indeksene flytter seg mens filene lastes
   const freeCanvas = (c) => {
     if (c) {
       c.width = 0; // gir minnet tilbake med en gang (Safari rydder ellers sent)
@@ -284,10 +325,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     }
   };
 
-  function dropBitmap(i) {
-    const e = bitmaps.get(i);
+  function dropBitmap(pg) {
+    const e = bitmaps.get(pg);
     if (!e) return;
-    bitmaps.delete(i);
+    bitmaps.delete(pg);
     e.dead = true;
     try {
       e.task?.cancel();
@@ -296,17 +337,17 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   }
 
   function clearBitmaps() {
-    for (const i of [...bitmaps.keys()]) dropBitmap(i);
+    for (const pg of [...bitmaps.keys()]) dropBitmap(pg);
   }
 
   /** Tegner side i (i full side-størrelse) – én gang, og gjenbrukes til siden er langt unna. */
   function getBitmap(i) {
-    const known = bitmaps.get(i);
+    const pg = pages[i];
+    const known = bitmaps.get(pg);
     if (known) return known.promise;
     const e = { canvas: null, task: null, dead: false };
     const gone = () => Object.assign(new Error('avbrutt'), { name: 'RenderingCancelledException' });
     e.promise = (async () => {
-      const pg = pages[i];
       let pdfPage = null;
       if (pg.kind === 'pdf') {
         pdfPage = await pdfDocs.get(pg.file.id).getPage(pg.index + 1);
@@ -335,9 +376,9 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     })();
     e.promise.catch((err) => {
       if (err?.name !== 'RenderingCancelledException') console.warn(err);
-      if (bitmaps.get(i) === e) dropBitmap(i);
+      if (bitmaps.get(pg) === e) dropBitmap(pg);
     });
-    bitmaps.set(i, e);
+    bitmaps.set(pg, e);
     return e.promise;
   }
 
@@ -377,7 +418,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   function updateHeader(pg) {
     $('.viewer-title b').textContent = `${pg.song}. ${pg.title} ▾`;
     $('.viewer-title small').textContent = pg.next ? `Neste: ${pg.next}` : 'Siste låt';
-    $('.viewer-count').textContent = `${current + 1}/${pages.length}`;
+    $('.viewer-count').textContent = `${current + 1}/${pages.length}${loading ? ' …' : ''}`;
     root.querySelector('[data-v="prev"]').disabled = current === 0;
     root.querySelector('[data-v="next"]').disabled = current === pages.length - 1;
   }
@@ -390,7 +431,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     if (renderTask) renderTask.cancel(); // en skarpere zoom-tegning som ikke lenger trengs
     updateHeader(pg);
     // Fjern sider som er langt unna, så minnet holder
-    for (const k of [...bitmaps.keys()]) if (Math.abs(k - i) > 1) dropBitmap(k);
+    for (const k of [...bitmaps.keys()]) if (Math.abs(pages.indexOf(k) - i) > 1) dropBitmap(k);
 
     let bm;
     try {
@@ -597,11 +638,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         if (item.type === 'break') return `<li class="vs-break">${esc(item.title || 'Pause')}</li>`;
         n++;
         const has = pages.some((p) => p.itemId === item.id);
+        const waiting = !has && loading && (item.files || []).length;
         const cur = pg && pg.itemId === item.id;
         return `<li><button type="button" class="vs-song${cur ? ' current' : ''}" data-jump="${esc(item.id)}" ${has ? '' : 'disabled'}>
             <span class="vs-n">${n}</span><span class="vs-t">${esc(item.title || '–')}</span>
             ${item.key ? `<span class="vs-k">${esc(item.key)}</span>` : ''}
-            ${has ? '' : '<span class="vs-none">ingen noter</span>'}
+            ${has ? '' : `<span class="vs-none">${waiting ? 'laster …' : 'ingen noter'}</span>`}
           </button></li>`;
       })
       .join('');
@@ -623,7 +665,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     const from = pages[current];
     toggleSongs(false);
     if (from && from.itemId !== itemId) {
-      backTo = current;
+      backTo = from;
       backBtn.textContent = `↩ Tilbake til ${from.song}. ${from.title}`;
       backBtn.hidden = false;
       clearTimeout(backTimer);
@@ -949,7 +991,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         return toggleSizePop();
       case 'back':
         backBtn.hidden = true;
-        if (backTo !== null) showPage(backTo);
+        if (backTo !== null && pages.includes(backTo)) showPage(pages.indexOf(backTo));
         backTo = null;
         return;
       case 'close':
@@ -1033,19 +1075,12 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     wakeLock = await navigator.wakeLock?.request('screen');
   } catch (_) {}
 
-  await buildPages();
-  if (closed) return;
-  if (!pages.length) {
-    msg.textContent = 'Ingen noter å vise. Legg til PDF, bilde eller tekst på låtene først.';
-    return;
-  }
-  msg.hidden = true;
-  const start = startItemId
-    ? pages.findIndex((p) => p.itemId === startItemId)
-    : startFileId
-      ? pages.findIndex((p) => p.file.id === startFileId)
-      : 0;
-  await showPage(Math.max(0, start));
+  // Ikke vent på alle filene: siden man åpner vises så snart den er hentet
+  buildPages()
+    .then(() => {
+      if (!closed && !pages.length) msg.textContent = 'Ingen noter å vise. Legg til PDF, bilde eller tekst på låtene først.';
+    })
+    .catch((err) => console.warn(err));
 
   return { close };
 }

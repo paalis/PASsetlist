@@ -18,6 +18,7 @@ struct PerformanceView: View {
 
     @State private var pages: [NotePage] = []
     @State private var loadingText = "Henter noter …"
+    @State private var loadingMore = false // flere filer lastes fortsatt (sidelisten vokser)
     @State private var current = 0
     @State private var strokes: [Stroke] = []
     @State private var loaded = false
@@ -168,7 +169,7 @@ struct PerformanceView: View {
                 sizeMenu
                 toolButton(active: false, label: "Angre") { Image(systemName: "arrow.uturn.backward") } action: { undoLast() }
             }
-            Text(pages.isEmpty ? "" : "\(current + 1)/\(pages.count)")
+            Text(pages.isEmpty ? "" : "\(current + 1)/\(pages.count)\(loadingMore ? " …" : "")")
                 .font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(Theme.muted).frame(minWidth: 48, alignment: .trailing)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -236,29 +237,63 @@ struct PerformanceView: View {
 
     // MARK: - Sider
 
+    /// Filene åpnes i rekkefølge etter avstand fra låten man åpner: først den, så nabolåtene
+    /// utover (+1, −1, +2, −2 …). Siden vises så snart den er klar; resten kommer til mens
+    /// man ser på den, og man blir stående på samme side mens listen fylles ut.
     private func buildPages() async {
         let numbers = setlist.numbers
-        let songs = setlist.items.filter { !$0.isBreak && !$0.files.isEmpty }
-        let total = songs.reduce(0) { $0 + $1.files.count }
-        var done = 0
-        var result: [NotePage] = []
-        for item in songs {
-            for f in item.files {
-                done += 1
-                loadingText = "Henter noter … \(done)/\(total)"
-                guard let url = try? await store.ensureFile(f), let source = PageSource(url: url, ref: f) else { continue }
-                for i in 0..<source.pageCount {
-                    result.append(NotePage(id: "\(f.id)_\(i)", itemID: item.id, song: numbers[item.id] ?? 0, title: item.title,
-                                           next: setlist.nextSongTitle(after: item.id), file: f, index: i, source: source))
+        var slots: [(item: SetlistItem, file: FileRef)] = []
+        for item in setlist.items where !item.isBreak {
+            for f in item.files { slots.append((item, f)) }
+        }
+        guard !slots.isEmpty else {
+            loadingText = "Ingen noter å vise (er filene lastet ned?)."
+            return
+        }
+        let first = startItemID.flatMap { id in slots.firstIndex { $0.item.id == id } } ?? 0
+        var order = [first]
+        var d = 1
+        while order.count < slots.count {
+            if first + d < slots.count { order.append(first + d) }
+            if first - d >= 0 { order.append(first - d) }
+            d += 1
+        }
+
+        var loaded = [[NotePage]?](repeating: nil, count: slots.count)
+        var shown = false
+        loadingMore = true
+        defer { loadingMore = false }
+        for (n, k) in order.enumerated() {
+            if Task.isCancelled { return }
+            if !shown { loadingText = "Henter noter … \(n + 1)/\(slots.count)" }
+            let (item, f) = slots[k]
+            var list: [NotePage] = []
+            if let url = try? await store.ensureFile(f), let source = PageSource(url: url, ref: f) {
+                list = (0..<source.pageCount).map { i in
+                    NotePage(id: "\(f.id)_\(i)", itemID: item.id, song: numbers[item.id] ?? 0, title: item.title,
+                             next: setlist.nextSongTitle(after: item.id), file: f, index: i, source: source)
                 }
             }
+            loaded[k] = list
+            // Bygg sidelisten på nytt i setlistens rekkefølge – samme side og «tilbake»-side beholdes
+            let currentID = pages.indices.contains(current) ? pages[current].id : nil
+            let backID = backTo.flatMap { pages.indices.contains($0) ? pages[$0].id : nil }
+            let all = loaded.flatMap { $0 ?? [] }
+            pages = all
+            if !shown {
+                guard let firstPage = list.first, let idx = all.firstIndex(where: { $0.id == firstPage.id }) else { continue }
+                shown = true
+                current = idx
+                Task { await showPage(idx) } // notatene hentes i bakgrunnen; resten av filene lastes videre
+            } else {
+                if let currentID, let i = all.firstIndex(where: { $0.id == currentID }) { current = i }
+                if let backID { backTo = all.firstIndex { $0.id == backID } }
+                if area != .zero { prefetchNeighbors(area: area) }
+            }
+            // Slipp til skjermen mellom hver fil, så siden tegnes og man kan bla imens
+            try? await Task.sleep(nanoseconds: 15_000_000)
         }
-        pages = result
-        if pages.isEmpty { loadingText = "Ingen noter å vise (er filene lastet ned?)." }
-        else {
-            let start = startItemID.flatMap { id in pages.firstIndex { $0.itemID == id } } ?? 0
-            await showPage(start)
-        }
+        if !shown { loadingText = "Ingen noter å vise (er filene lastet ned?)." }
     }
 
     /// 1, 2, 3 eller 4 – hvor skarpt notebildet tegnes når siden er zoomet.
@@ -407,7 +442,7 @@ struct PerformanceView: View {
                                         Text(item.title.isEmpty ? "–" : item.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                                         Spacer(minLength: 8)
                                         if !item.key.isEmpty { Text(item.key).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.muted) }
-                                        if !has { Text("ingen noter").font(.system(size: 11)).foregroundStyle(Theme.muted) }
+                                        if !has { Text(loadingMore && !item.files.isEmpty ? "laster …" : "ingen noter").font(.system(size: 11)).foregroundStyle(Theme.muted) }
                                     }
                                     .foregroundStyle(Theme.text)
                                     .padding(.horizontal, 10).frame(minHeight: 46)
