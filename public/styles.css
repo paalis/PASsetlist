@@ -466,12 +466,13 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
 /* Setlistnavnet i plakatstil, som logoen: Anton, store bokstaver og hard rød skygge.
    (Navnet lagres som skrevet – det er bare visningen som er i store bokstaver.) */
 .title-input {
-  width: 100%; margin: 6px 0 -10px -10px; padding: 0 10px;
+  display: block; width: 100%; margin: 6px 0 -2px -10px; padding: 0.3em 10px 0.08em;
+  resize: none; overflow: hidden; overflow-wrap: anywhere;
   border: 1px solid transparent; border-radius: 8px; background: transparent;
   font-family: 'Anton', 'Impact', 'Arial Narrow Bold', sans-serif; font-weight: 400;
-  /* Anton har innebygd linjehøyde på 1,5 em, og ringen på Å går ~0,06 em over den. Tekstfelt klipper
-     det som stikker utenfor linjen, så linjehøyden må være godt over 1,5 for at Å skal vises helt. */
-  font-size: clamp(34px, 5vw, 64px); line-height: 1.75; letter-spacing: 0.01em; text-transform: uppercase;
+  /* Tekstfelt (ikke input) så lange navn brytes over flere linjer i stedet for å kuttes.
+     Anton går godt over linjen (og ringen på Å enda litt til) – polstringen øverst gir plass til det. */
+  font-size: clamp(34px, 5vw, 64px); line-height: 1.12; letter-spacing: 0.01em; text-transform: uppercase;
   color: #f6f3ef; text-shadow: 0.045em 0.045em 0 var(--accent);
 }
 .title-input::placeholder { color: rgba(246, 243, 239, 0.25); text-shadow: none; }
@@ -671,7 +672,7 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
   .deck-vinyl { grid-row: span 3; padding: 0; }
   .deck .spec, .deck .spec-notes, .deck .deck-actions { grid-column: 2; }
   .spec-notes { margin-top: 14px; }
-  .deck-actions { grid-template-columns: 1fr 1fr; margin-top: 14px; }
+  .deck-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; }
   .tracks { padding: 24px 0 0; }
 }
 
@@ -713,15 +714,32 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
   .deck-info.open { display: block; margin-top: 4px; }
   .deck-info.open .spec-notes { margin-top: 14px; }
 
+  /* Knappene øverst: aldri bredere enn skjermen, Scenemodus over hele bredden.
+     «Fra andre setlister» står ved «Legg til låt» nederst (var der to ganger). */
+  .deck-actions .btn { min-width: 0; padding-inline: 8px; letter-spacing: 0.1em; white-space: normal; text-align: center; line-height: 1.25; }
+  .deck-actions #stageBtn { grid-column: 1 / -1; }
+  .deck-actions #addFromLists { display: none; }
+
   .cols { display: none; }
-  /* Kompakte rader: tittel + toneart øverst, artist/notat/tid under */
+  /* Kompakte rader: tittel + toneart øverst, artist og tid under. Tomt notat er et lite
+     «+ notat»-felt; har låten notat, får det en egen linje under. */
   .song {
     gap: 2px 4px; padding: 4px 2px;
-    grid-template-columns: 22px 24px minmax(0, 1fr) minmax(0, 0.8fr) 54px 36px auto;
+    grid-template-columns: 22px 24px minmax(0, 1fr) auto 54px 36px auto;
     grid-template-areas:
       "h n t  t  k f a"
       "h . ar no d f a";
   }
+  .song .notes { width: 76px; }
+  .song .notes::placeholder { color: #3d3842; }
+  .song.has-notes {
+    grid-template-areas:
+      "h n t  t  k f a"
+      "h . ar ar d f a"
+      "h . no no no f a";
+  }
+  .song.has-notes .notes { width: 100%; font-style: italic; padding-top: 0; }
+  .song .dur::placeholder { color: #3d3842; }
   .song .handle { grid-area: h; height: 100%; }
   .song .num { grid-area: n; font-size: 16px; }
   .song .title { grid-area: t; }
@@ -729,13 +747,25 @@ textarea.plain:focus, input.plain:focus { outline: none; border-color: var(--acc
   .song .key { grid-area: k; }
   .song .notes { grid-area: no; }
   .song .dur { grid-area: d; }
-  .song .files-btn { grid-area: f; height: 100%; width: 34px; }
+  .song .files-btn { grid-area: f; height: 40px; width: 34px; align-self: center; }
   .song input { padding: 5px 6px; }
   .song .row-actions { grid-area: a; flex-direction: column; justify-content: center; }
   .song .row-actions .icon-btn { width: 30px; height: 26px; }
   .song.break { grid-template-columns: 22px 24px minmax(0, 1fr) 54px auto; grid-template-areas: "h n t d a"; }
   .song.break .row-actions { flex-direction: row; }
   .song.break .row-actions .icon-btn { height: 30px; }
+}
+
+/* Små telefoner (iPhone SE/mini): smalere kolonner, så tittel og artist får plassen */
+@media (max-width: 380px) {
+  .song { grid-template-columns: 18px 20px minmax(0, 1fr) auto 40px 32px auto; }
+  .song .key { padding-inline: 2px; }
+  .song .dur { padding-inline: 2px; }
+  .song:not(.has-notes) .notes { width: 34px; } /* bare «＋» synes */
+  .song .files-btn { width: 32px; }
+  .song .row-actions .icon-btn { width: 28px; }
+  .song.break { grid-template-columns: 18px 20px minmax(0, 1fr) 48px auto; }
+  .song.break input.title { letter-spacing: 0.14em; }
 }
 
 @media (max-width: 520px) {

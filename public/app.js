@@ -832,7 +832,7 @@ function renderEditor(sl) {
           </button>
           <div class="title-col">
             <p class="eyebrow">Setlist</p>
-            <input class="title-input" id="slName" value="${esc(sl.name)}" placeholder="Navn på setlisten" aria-label="Navn" />
+            <textarea class="title-input" id="slName" rows="1" placeholder="Navn på setlisten" aria-label="Navn" spellcheck="false">${esc(sl.name)}</textarea>
             <div class="toolbar"><div class="stats" id="stats"></div></div>
             <button type="button" class="cover-remove cover-remove-sm" data-cover-remove hidden>Fjern bilde</button>
           </div>
@@ -870,6 +870,7 @@ function renderEditor(sl) {
   };
 
   bind('slName', 'name');
+  bindTitle(document.getElementById('slName'));
   bindCover(sl);
   bind('slDate', 'date');
   // iOS Safari sender ikke alltid «input» fra datovelgeren – lytt også på «change»,
@@ -1065,19 +1066,19 @@ function renderSongs(sl) {
           <span class="handle" title="Dra for å flytte" aria-label="Flytt">⋮⋮</span>
           <span class="num">—</span>
           <input class="title" data-f="title" value="${esc(item.title)}" placeholder="Pause" aria-label="Pausetekst" />
-          <input class="dur" data-f="dur" value="${esc(fmtDuration(item.durationMs))}" placeholder="m:ss" aria-label="Varighet" />
+          <input class="dur" data-f="dur" value="${esc(fmtDuration(item.durationMs))}" placeholder="＋ tid" aria-label="Varighet" />
           ${rowActions()}
         </li>`;
       }
       n++;
       return `
-      <li class="song" data-id="${item.id}">
+      <li class="song${(item.notes || '').trim() ? ' has-notes' : ''}" data-id="${item.id}">
         <span class="handle" title="Dra for å flytte" aria-label="Flytt">⋮⋮</span>
         <span class="num">${n}</span>
         <input class="title" data-f="title" value="${esc(item.title)}" placeholder="Tittel" aria-label="Tittel" />
         <input class="artist" data-f="artist" value="${esc(item.artist)}" placeholder="Artist" aria-label="Artist" />
         <input class="key" data-f="key" value="${esc(item.key)}" placeholder="Tone" aria-label="Toneart" />
-        <input class="notes" data-f="notes" value="${esc(item.notes)}" placeholder="Notat" aria-label="Notat" />
+        <input class="notes" data-f="notes" value="${esc(item.notes)}" placeholder="＋ notat" aria-label="Notat" />
         <input class="dur" data-f="dur" value="${esc(fmtDuration(item.durationMs))}" placeholder="m:ss" aria-label="Varighet" />
         ${filesButton(item)}
         ${rowActions()}
@@ -1113,6 +1114,43 @@ function currentSetlist() {
   const m = location.hash.match(/^#\/s\/([\w-]+)/);
   return m ? getSetlist(m[1]) : null;
 }
+
+// Setlistnavnet: tekstfelt som brytes over flere linjer (lange navn ble kuttet på telefon),
+// men oppfører seg som ett felt – Enter lagrer, linjeskift fjernes.
+function fitTitle(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = `${ta.scrollHeight}px`;
+}
+function bindTitle(ta) {
+  if (!ta) return;
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      ta.blur();
+    }
+  });
+  ta.addEventListener('input', () => {
+    if (/[\r\n]/.test(ta.value)) {
+      ta.value = ta.value.replace(/[\r\n]+/g, ' ');
+      ta.dispatchEvent(new Event('input')); // lagre uten linjeskift
+      return;
+    }
+    fitTitle(ta);
+  });
+  fitTitle(ta);
+  document.fonts?.ready.then(() => fitTitle(ta));
+}
+window.addEventListener('resize', () => {
+  const ta = document.getElementById('slName');
+  if (ta) fitTitle(ta);
+});
+
+// Notatet får egen linje på telefon når det har innhold (oppdateres når feltet forlates)
+app.addEventListener('change', (e) => {
+  const input = e.target;
+  if (input.dataset?.f !== 'notes') return;
+  input.closest('.song')?.classList.toggle('has-notes', !!input.value.trim());
+});
 
 // Redigering av felter (delegert)
 app.addEventListener('input', (e) => {
