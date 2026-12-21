@@ -148,13 +148,14 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       </button>
       <div class="viewer-tools" role="toolbar" aria-label="Notatverktøy">
         ${fine ? '<button type="button" class="vbtn draw-toggle" data-v="draw" aria-pressed="false" title="Tegn med musen">✎ Tegn</button>' : ''}
-        ${COLORS.map((c, i) => `<button type="button" class="vbtn swatch${i === 0 ? ' on' : ''}" data-color="${c.value}" style="--c:${c.value}" aria-label="Penn ${c.name}" title="Penn – ${c.name.toLowerCase()}"></button>`).join('')}
+        <button type="button" class="vbtn pen-btn on" data-v="pen" aria-haspopup="true" aria-expanded="false" title="Penn (trykk igjen for farge)" aria-label="Penn"><span class="pen-dot"></span><span class="pen-caret" aria-hidden="true">▾</span></button>
         <button type="button" class="vbtn tool" data-tool="marker" title="Markør" aria-label="Markør">▮</button>
         <button type="button" class="vbtn tool" data-tool="eraser" title="Viskelær" aria-label="Viskelær">⌫</button>
         <button type="button" class="vbtn size-btn" data-v="size" aria-haspopup="true" aria-expanded="false" title="Strekstørrelse" aria-label="Strekstørrelse"><span class="size-dot"></span></button>
         <button type="button" class="vbtn" data-v="undo" title="Angre" aria-label="Angre">↶</button>
       </div>
       <div class="size-pop" role="menu" aria-label="Strekstørrelse" hidden></div>
+      <div class="size-pop color-pop" role="menu" aria-label="Pennefarge" hidden></div>
       <span class="viewer-count"></span>
     </header>
     <div class="viewer-stage">
@@ -963,9 +964,35 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   function setTool(t, c) {
     tool = t;
     if (c) color = c;
-    root.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', tool === 'pen' && b.dataset.color === color));
+    penBtn.classList.toggle('on', tool === 'pen');
+    penBtn.querySelector('.pen-dot').style.background = color;
+    penBtn.setAttribute('aria-label', `Penn – ${COLORS.find((c) => c.value === color)?.name.toLowerCase() || ''}`);
+    if (!colorPop.hidden) renderColorPop();
     root.querySelectorAll('.tool').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
     updateSizeButton();
+  }
+
+  /* ----- Pennefarge: én knapp, fargene i en meny (trykk på pennen når den er valgt) ----- */
+
+  const penBtn = $('.pen-btn');
+  const colorPop = $('.color-pop');
+
+  function renderColorPop() {
+    colorPop.innerHTML = `<p class="size-head">Pennefarge</p>${COLORS.map(
+      (c) => `<button type="button" role="menuitemradio" class="size-opt${c.value === color ? ' on' : ''}" data-color="${c.value}" aria-checked="${c.value === color}">
+          <span class="size-prev"><span class="color-dot" style="background:${c.value}"></span></span>${c.name}</button>`
+    ).join('')}`;
+  }
+
+  function toggleColorPop(open = colorPop.hidden) {
+    colorPop.hidden = !open;
+    penBtn.setAttribute('aria-expanded', open);
+    if (!open) return;
+    toggleSizePop(false);
+    renderColorPop();
+    const r = penBtn.getBoundingClientRect();
+    colorPop.style.top = `${r.bottom + 6}px`;
+    colorPop.style.left = `${Math.max(8, Math.min(window.innerWidth - 168, r.left + r.width / 2 - 80))}px`;
   }
 
   /* ----- Strekstørrelse ----- */
@@ -1004,6 +1031,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     sizePop.hidden = !open;
     sizeBtn.setAttribute('aria-expanded', open);
     if (!open) return;
+    toggleColorPop(false);
     renderSizePop();
     const r = sizeBtn.getBoundingClientRect();
     sizePop.style.top = `${r.bottom + 6}px`;
@@ -1020,14 +1048,15 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     updateSizeButton();
     toggleSizePop(false);
   }
-  updateSizeButton();
+  setTool(tool); // viser valgt farge på pennknappen
 
   // Trykk utenfor størrelsesvalget lukker det
   root.addEventListener(
     'pointerdown',
     (e) => {
-      if (sizePop.hidden || e.target.closest('.size-pop') || e.target.closest('[data-v="size"]')) return;
-      toggleSizePop(false);
+      if (e.target.closest('.size-pop')) return;
+      if (!sizePop.hidden && !e.target.closest('[data-v="size"]')) toggleSizePop(false);
+      if (!colorPop.hidden && !e.target.closest('[data-v="pen"]')) toggleColorPop(false);
     },
     true
   );
@@ -1035,7 +1064,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.color) return setTool('pen', b.dataset.color);
+    if (b.dataset.color) {
+      setTool('pen', b.dataset.color);
+      return toggleColorPop(false);
+    }
     if (b.dataset.tool) return setTool(b.dataset.tool);
     if (b.dataset.jump) return jumpToItem(b.dataset.jump);
     if (b.dataset.size) return setSize(Number(b.dataset.size));
@@ -1044,6 +1076,10 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         return toggleSongs();
       case 'size':
         return toggleSizePop();
+      case 'pen':
+        // Første trykk velger pennen; trykk på valgt penn åpner fargene
+        if (tool !== 'pen') return setTool('pen');
+        return toggleColorPop();
       case 'back':
         backBtn.hidden = true;
         if (backTo !== null && pages.includes(backTo)) showPage(pages.indexOf(backTo));
@@ -1089,6 +1125,7 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       if (!e.repeat) go(NEXT.includes(e.key) ? 1 : -1);
     }
     else if (e.key === 'Escape' && !sizePop.hidden) toggleSizePop(false);
+    else if (e.key === 'Escape' && !colorPop.hidden) toggleColorPop(false);
     else if (e.key === 'Escape') (songsPanel.hidden ? close() : toggleSongs(false));
     else if (e.key === '+' || e.key === '=') (e.preventDefault(), zoomAt(zoom * 1.5));
     else if (e.key === '-') (e.preventDefault(), zoomAt(zoom / 1.5));

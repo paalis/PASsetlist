@@ -157,11 +157,7 @@ struct PerformanceView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Tegn med finger")
-                ForEach(Ink.colors, id: \.hex) { c in
-                    toolButton(active: tool == "pen" && color == c.hex, label: "Penn \(c.name)") {
-                        Circle().fill(Color(css: c.hex)).frame(width: 16, height: 16).overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 2))
-                    } action: { tool = "pen"; color = c.hex; toolHint() }
-                }
+                penButton
                 toolButton(active: tool == "marker", label: "Markør") {
                     Image(systemName: "highlighter").foregroundStyle(Color(hex: 0xFFD400))
                 } action: { tool = "marker"; toolHint() }
@@ -175,6 +171,40 @@ struct PerformanceView: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.surface.opacity(0.96))
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    /// Pennen: én knapp i valgt farge. Første trykk velger pennen; når pennen er valgt,
+    /// åpner et trykk fargemenyen (fargene vises ikke hele tiden).
+    @ViewBuilder private var penButton: some View {
+        let name = Ink.colors.first { $0.hex == color }?.name ?? ""
+        if tool != "pen" {
+            toolButton(active: false, label: "Penn \(name)") { penIcon } action: { tool = "pen"; toolHint() }
+        } else {
+            Menu {
+                Section("Pennefarge") {
+                    ForEach(Ink.colors, id: \.hex) { c in
+                        Button {
+                            color = c.hex
+                        } label: {
+                            if c.hex == color { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                        }
+                    }
+                }
+            } label: {
+                penIcon
+                    .frame(width: 40, height: 40)
+                    .background(Theme.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.accent))
+            }
+            .accessibilityLabel("Penn \(name) – velg farge")
+        }
+    }
+
+    private var penIcon: some View {
+        HStack(spacing: 3) {
+            Circle().fill(Color(css: color)).frame(width: 16, height: 16).overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 2))
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
+        }
     }
 
     /// Velg strekstørrelse for pennen eller markøren (viskelæret bruker pennens).
