@@ -26,6 +26,7 @@ const SIZES = {
   ],
 };
 const SIZE_KEY = 'setlistlive.inksize';
+const TOOLS_KEY = 'setlistlive.tools'; // om verktøylinjen i scenemodus er åpen
 const MARKER_COLOR = '#ffd400';
 const COLORS = [
   { name: 'Rød', value: '#e5243b' },
@@ -142,11 +143,17 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
   root.setAttribute('aria-label', 'Notevisning');
   root.innerHTML = `
     <header class="viewer-bar">
-      <button type="button" class="vbtn" data-v="close" aria-label="Lukk">✕</button>
-      <button type="button" class="viewer-title" data-v="songs" aria-haspopup="true" aria-expanded="false" title="Hopp til en annen låt">
-        <b></b><small></small>
-      </button>
-      <div class="viewer-tools" role="toolbar" aria-label="Notatverktøy">
+      <div class="vtab vtab-left">
+        <button type="button" class="vbtn vtab-btn" data-v="close" aria-label="Lukk">✕</button>
+        <button type="button" class="viewer-title" data-v="songs" aria-haspopup="true" aria-expanded="false" title="Hopp til en annen låt">
+          <b></b><small></small>
+        </button>
+      </div>
+      <div class="vtab vtab-right">
+        <span class="viewer-count"></span>
+        <button type="button" class="vbtn vtab-btn edit-btn" data-v="edit" aria-expanded="false" aria-controls="viewerTools" title="Penn og verktøy" aria-label="Penn og verktøy">✎</button>
+      </div>
+      <div class="viewer-tools" id="viewerTools" role="toolbar" aria-label="Notatverktøy" hidden>
         ${fine ? '<button type="button" class="vbtn draw-toggle" data-v="draw" aria-pressed="false" title="Tegn med musen">✎ Tegn</button>' : ''}
         <button type="button" class="vbtn pen-btn on" data-v="pen" aria-haspopup="true" aria-expanded="false" title="Penn (trykk igjen for farge)" aria-label="Penn"><span class="pen-dot"></span><span class="pen-caret" aria-hidden="true">▾</span></button>
         <button type="button" class="vbtn tool" data-tool="marker" title="Markør" aria-label="Markør">▮</button>
@@ -156,7 +163,6 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
       </div>
       <div class="size-pop" role="menu" aria-label="Strekstørrelse" hidden></div>
       <div class="size-pop color-pop" role="menu" aria-label="Pennefarge" hidden></div>
-      <span class="viewer-count"></span>
     </header>
     <div class="viewer-stage">
       <div class="viewer-page">
@@ -972,6 +978,23 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     updateSizeButton();
   }
 
+  /* ----- Verktøylinjen: skjult bak ✎-fanen øverst til høyre (valget huskes) ----- */
+
+  const toolsEl = $('.viewer-tools');
+  const editBtn = $('.edit-btn');
+  function toggleTools(open = toolsEl.hidden) {
+    toolsEl.hidden = !open;
+    editBtn.setAttribute('aria-expanded', open);
+    editBtn.classList.toggle('on', open);
+    if (!open) {
+      toggleSizePop(false);
+      toggleColorPop(false);
+    }
+    try {
+      localStorage.setItem(TOOLS_KEY, open ? '1' : '0');
+    } catch (_) {}
+  }
+
   /* ----- Pennefarge: én knapp, fargene i en meny (trykk på pennen når den er valgt) ----- */
 
   const penBtn = $('.pen-btn');
@@ -1049,6 +1072,9 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
     toggleSizePop(false);
   }
   setTool(tool); // viser valgt farge på pennknappen
+  try {
+    if (localStorage.getItem(TOOLS_KEY) === '1') toggleTools(true);
+  } catch (_) {}
 
   // Trykk utenfor størrelsesvalget lukker det
   root.addEventListener(
@@ -1076,6 +1102,8 @@ export async function openViewer({ sl, startFileId = null, startItemId = null, f
         return toggleSongs();
       case 'size':
         return toggleSizePop();
+      case 'edit':
+        return toggleTools();
       case 'pen':
         // Første trykk velger pennen; trykk på valgt penn åpner fargene
         if (tool !== 'pen') return setTool('pen');

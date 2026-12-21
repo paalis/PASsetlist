@@ -39,10 +39,12 @@ struct PerformanceView: View {
     @State private var toolBeforeEraser = "pen"
     @AppStorage("inkPenSize") private var penSize = 1
     @AppStorage("inkMarkerSize") private var markerSize = 1
+    @AppStorage("performanceToolsOpen") private var toolsOpen = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        // Ingen fast topplinje: siden får hele høyden, og to små faner henger ned fra toppen
+        // (låtvelgeren til venstre, ✎ penn og verktøy til høyre).
+        ZStack(alignment: .top) {
             GeometryReader { geo in
                 ZStack {
                     Color(hex: 0x050407)
@@ -75,13 +77,14 @@ struct PerformanceView: View {
                     .padding(.horizontal, 10)
                 }
             }
+            header
         }
         .overlay(alignment: .topLeading) {
             if showingSongs {
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.001).ignoresSafeArea() // trykk utenfor lukker
                         .onTapGesture { withAnimation { showingSongs = false } }
-                    songList.padding(.top, 62).padding(.leading, 14)
+                    songList.padding(.top, 54).padding(.leading, 12)
                 }
                 .transition(.opacity)
             }
@@ -121,56 +124,108 @@ struct PerformanceView: View {
     // MARK: - Toppfelt og verktøy
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button { close() } label: { Image(systemName: "xmark").font(.headline).frame(width: 40, height: 40) }
-                .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 10))
-            if pages.indices.contains(current) {
-                let pg = pages[current]
-                // Trykk på tittelen for å hoppe til en annen låt
-                Button { withAnimation(.easeOut(duration: 0.15)) { showingSongs.toggle() } } label: {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 6) {
-                            Text("\(pg.song). \(pg.title)".uppercased()).font(Theme.poster(22)).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
-                                .rotationEffect(.degrees(showingSongs ? 180 : 0))
-                        }
-                        Text(pg.next.map { "Neste: \($0)" } ?? "Siste låt").font(.system(size: 13)).foregroundStyle(Theme.muted).lineLimit(1)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(showingSongs ? Theme.surface2 : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                    .foregroundStyle(Theme.text)
+        HStack(alignment: .top) {
+            leftTab
+            Spacer(minLength: 12)
+            VStack(alignment: .trailing, spacing: 8) {
+                rightTab
+                if toolsOpen {
+                    toolsPanel.transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Vis alle låtene og hopp til en annen")
             }
-            Spacer()
-            HStack(spacing: 6) {
-                Button {
-                    fingerDraws.toggle()
-                    showHint(fingerDraws ? "Tegning med finger/mus er på – bla med pilene eller piltastene." : "Fingeren blar igjen. Apple Pencil tegner alltid.")
-                } label: {
-                    Label("Tegn", systemImage: "hand.draw")
-                        .font(.system(size: 13, weight: .bold)).textCase(.uppercase)
-                        .padding(.horizontal, 12).frame(height: 40)
-                        .background(fingerDraws ? Theme.accent.opacity(0.18) : Theme.surface2, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(fingerDraws ? Theme.accent : Theme.border))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Tegn med finger")
-                penButton
-                toolButton(active: tool == "marker", label: "Markør") {
-                    Image(systemName: "highlighter").foregroundStyle(Color(hex: 0xFFD400))
-                } action: { tool = "marker"; toolHint() }
-                toolButton(active: tool == "eraser", label: "Viskelær") { Image(systemName: "eraser") } action: { tool = "eraser"; toolHint() }
-                sizeMenu
-                toolButton(active: false, label: "Angre") { Image(systemName: "arrow.uturn.backward") } action: { undoLast() }
-            }
-            Text(pages.isEmpty ? "" : "\(current + 1)/\(pages.count)\(loadingMore ? " …" : "")")
-                .font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(Theme.muted).frame(minWidth: 48, alignment: .trailing)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(Theme.surface.opacity(0.96))
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .padding(.horizontal, 12)
+    }
+
+    /// Fane som henger ned fra toppen av skjermen.
+    private func tab<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 5)
+            .background {
+                UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12)
+                    .fill(Theme.surface.opacity(0.92))
+                    .overlay(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).stroke(Theme.line))
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                    .ignoresSafeArea(edges: .top)
+            }
+    }
+
+    /// Lukk + låtvelger (trykk på tittelen for å hoppe til en annen låt).
+    private var leftTab: some View {
+        tab {
+            HStack(spacing: 2) {
+                Button { close() } label: { Image(systemName: "xmark").font(.headline).frame(width: 36, height: 36) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Lukk")
+                if pages.indices.contains(current) {
+                    let pg = pages[current]
+                    Button { withAnimation(.easeOut(duration: 0.15)) { showingSongs.toggle() } } label: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 6) {
+                                Text("\(pg.song). \(pg.title)".uppercased()).font(Theme.poster(19)).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                                    .rotationEffect(.degrees(showingSongs ? 180 : 0))
+                            }
+                            Text(pg.next.map { "Neste: \($0)" } ?? "Siste låt").font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(showingSongs ? Theme.surface2 : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(Theme.text)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Vis alle låtene og hopp til en annen")
+                }
+            }
+        }
+        .frame(maxWidth: 440, alignment: .leading)
+    }
+
+    /// Sideteller + ✎ som viser/skjuler verktøyene (valget huskes).
+    private var rightTab: some View {
+        tab {
+            HStack(spacing: 4) {
+                Text(pages.isEmpty ? "" : "\(current + 1)/\(pages.count)\(loadingMore ? " …" : "")")
+                    .font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(Theme.muted)
+                    .padding(.leading, 6)
+                Button { withAnimation(.easeOut(duration: 0.15)) { toolsOpen.toggle() } } label: {
+                    Image(systemName: "pencil.tip").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(toolsOpen ? Theme.accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(toolsOpen ? Theme.accent : Color.clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(toolsOpen ? "Skjul penn og verktøy" : "Vis penn og verktøy")
+            }
+        }
+    }
+
+    /// Penn, markør, viskelær, størrelse og angre – felles ned fra ✎-fanen.
+    private var toolsPanel: some View {
+        HStack(spacing: 6) {
+            Button {
+                fingerDraws.toggle()
+                showHint(fingerDraws ? "Tegning med finger/mus er på – bla med pilene eller piltastene." : "Fingeren blar igjen. Apple Pencil tegner alltid.")
+            } label: {
+                Label("Tegn", systemImage: "hand.draw")
+                    .font(.system(size: 13, weight: .bold)).textCase(.uppercase)
+                    .padding(.horizontal, 12).frame(height: 40)
+                    .background(fingerDraws ? Theme.accent.opacity(0.18) : Theme.surface2, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(fingerDraws ? Theme.accent : Theme.border))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Tegn med finger")
+            penButton
+            toolButton(active: tool == "marker", label: "Markør") {
+                Image(systemName: "highlighter").foregroundStyle(Color(hex: 0xFFD400))
+            } action: { tool = "marker"; toolHint() }
+            toolButton(active: tool == "eraser", label: "Viskelær") { Image(systemName: "eraser") } action: { tool = "eraser"; toolHint() }
+            sizeMenu
+            toolButton(active: false, label: "Angre") { Image(systemName: "arrow.uturn.backward") } action: { undoLast() }
+        }
+        .padding(6)
+        .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
     }
 
     /// Pennen: én knapp i valgt farge. Første trykk velger pennen; når pennen er valgt,
