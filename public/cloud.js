@@ -174,8 +174,11 @@ async function start() {
       cb([], { fromCache: false, exists: false });
       return () => {};
     }
+    // includeMetadataChanges: når lokal lagring sier «ingen notater», gir serveren ellers ikke
+    // ny beskjed om at det stemmer (innholdet er likt) – og tegning ble aldri slått på.
     return onSnapshot(
       annRef(fileId, page),
+      { includeMetadataChanges: true },
       (snap) => cb(snap.exists() ? snap.data().strokes || [] : [], { fromCache: snap.metadata.fromCache, exists: snap.exists() }),
       () => {}
     );
