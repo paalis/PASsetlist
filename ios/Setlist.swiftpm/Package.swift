@@ -16,7 +16,7 @@ let package = Package(
             name: "Setlist Live",
             targets: ["AppModule"],
             bundleIdentifier: "com.setlistgenerator.ipad", // beholdes, ellers mister iPad-appen dataene sine
-            teamIdentifier: "",
+            teamIdentifier: "V6JB4QJ76L",
             displayVersion: "1.0",
             bundleVersion: "1",
             appIcon: .asset("AppIcon"),
