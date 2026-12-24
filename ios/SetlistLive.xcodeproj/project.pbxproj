@@ -1,0 +1,443 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0AC37F33C78B7AFEE21630C6 /* SetlistApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA62066833B114B4F7BA35D8 /* SetlistApp.swift */; };
+		1018E29068E7FF26291E321A /* concert.webp in Resources */ = {isa = PBXBuildFile; fileRef = 72471612B0915218752D92EC /* concert.webp */; };
+		25EED258F733F02C4B47B7D6 /* Particles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55564CB51271F3269B468E0E /* Particles.swift */; };
+		32F62EDB3422ED3C9BD9FB8C /* PerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFFCB681BC5A522FC8378F2A /* PerformanceView.swift */; };
+		3B262B5ABEDA09D446AE5732 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8818863B37EF2E98475E0BF /* Models.swift */; };
+		3D928F901416EAC8D762FEED /* BundleModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 583A5C8E23F25DD31579B0FB /* BundleModule.swift */; };
+		49A66B091924A5DE27E02FE7 /* Anton-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7A0022D4EDBBF4E18782FD5C /* Anton-Regular.ttf */; };
+		52E043183AB9E3EF4DD4F14B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72EFCE20F3ABF9013516850D /* ContentView.swift */; };
+		53C05BB8C395354EAEA216FA /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = E069708AD2D8DCBFA602F9B5 /* Attachments.swift */; };
+		9148ADC25CCF8A24BE8EBEDB /* Firestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5125C5BCFD1C02F6F2582108 /* Firestore.swift */; };
+		A19796C0A660C04A8FF1E3C9 /* SetlistEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC5085101545ED4B78FF0112 /* SetlistEditor.swift */; };
+		A338AFB9D47ABBF8D92C2298 /* Songbook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334042F925A114ABFFC10DE9 /* Songbook.swift */; };
+		B39948FCC59C4AE20CE3FC88 /* Importer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD1A11462F5E20F10023850 /* Importer.swift */; };
+		C81BF423019356D42D8B7E55 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406C9C3C3AACBD447A5270B4 /* Store.swift */; };
+		CACD8400EA2ECD69118EF98E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2E62B3DE4C7B17B8C51837E /* Assets.xcassets */; };
+		DE926321308AE2E1D17C62C8 /* SongPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CEEE88575BB63168FBBE1C8 /* SongPicker.swift */; };
+		E85ED5A67D0DB10C553999E0 /* OFL-Anton.txt in Resources */ = {isa = PBXBuildFile; fileRef = BE4BE5F3B59A18BB042E1EBE /* OFL-Anton.txt */; };
+		E9325C729D689E61F130F5D9 /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A87C9B4BE4E69BEC0CE4F2B /* Pages.swift */; };
+		EF40FEFB1DB8B2C24BBD40A2 /* PrintSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800DDA6C9284C54C96CECEC7 /* PrintSheet.swift */; };
+		F085BE3FA4565DFEE4F51AAC /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6A82B3E6A9722249BF479E /* Theme.swift */; };
+		F86E57BEF7D66A0C0883D936 /* NewSetlistSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858E45B32C48F264D0EBFE5B /* NewSetlistSheet.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		2CEEE88575BB63168FBBE1C8 /* SongPicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SongPicker.swift; sourceTree = "<group>"; };
+		334042F925A114ABFFC10DE9 /* Songbook.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Songbook.swift; sourceTree = "<group>"; };
+		406C9C3C3AACBD447A5270B4 /* Store.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		4457D24839224CD13022AE1C /* SetlistLive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SetlistLive.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5125C5BCFD1C02F6F2582108 /* Firestore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Firestore.swift; sourceTree = "<group>"; };
+		55564CB51271F3269B468E0E /* Particles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Particles.swift; sourceTree = "<group>"; };
+		583A5C8E23F25DD31579B0FB /* BundleModule.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BundleModule.swift; sourceTree = "<group>"; };
+		72471612B0915218752D92EC /* concert.webp */ = {isa = PBXFileReference; includeInIndex = 1; path = concert.webp; sourceTree = "<group>"; };
+		72EFCE20F3ABF9013516850D /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		7A0022D4EDBBF4E18782FD5C /* Anton-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; path = "Anton-Regular.ttf"; sourceTree = "<group>"; };
+		800DDA6C9284C54C96CECEC7 /* PrintSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PrintSheet.swift; sourceTree = "<group>"; };
+		858E45B32C48F264D0EBFE5B /* NewSetlistSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NewSetlistSheet.swift; sourceTree = "<group>"; };
+		8A87C9B4BE4E69BEC0CE4F2B /* Pages.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
+		A8818863B37EF2E98475E0BF /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		AFFCB681BC5A522FC8378F2A /* PerformanceView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PerformanceView.swift; sourceTree = "<group>"; };
+		BE4BE5F3B59A18BB042E1EBE /* OFL-Anton.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = "OFL-Anton.txt"; sourceTree = "<group>"; };
+		C2E62B3DE4C7B17B8C51837E /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CC5085101545ED4B78FF0112 /* SetlistEditor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetlistEditor.swift; sourceTree = "<group>"; };
+		DA62066833B114B4F7BA35D8 /* SetlistApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetlistApp.swift; sourceTree = "<group>"; };
+		E069708AD2D8DCBFA602F9B5 /* Attachments.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Attachments.swift; sourceTree = "<group>"; };
+		EBD1A11462F5E20F10023850 /* Importer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Importer.swift; sourceTree = "<group>"; };
+		EC6A82B3E6A9722249BF479E /* Theme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		EE691DCAEDF70E5C85D89E2F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		155A5335C33585E605FF7755 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				9481A555CF049887E9DCF8E1 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		34364D92695683EF3DA35282 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				7A0022D4EDBBF4E18782FD5C /* Anton-Regular.ttf */,
+				BE4BE5F3B59A18BB042E1EBE /* OFL-Anton.txt */,
+				72471612B0915218752D92EC /* concert.webp */,
+			);
+			name = Resources;
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		70EFD24D1E1D95F874086B98 = {
+			isa = PBXGroup;
+			children = (
+				802C2338E0DDE815E339E594 /* Products */,
+				155A5335C33585E605FF7755 /* Frameworks */,
+				EB49B771C1EDFE65F906C218 /* Setlist */,
+				C2D9823672F588E9F6663292 /* Xcode-prosjekt */,
+			);
+			sourceTree = "<group>";
+		};
+		802C2338E0DDE815E339E594 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4457D24839224CD13022AE1C /* SetlistLive.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9481A555CF049887E9DCF8E1 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		C2D9823672F588E9F6663292 /* Xcode-prosjekt */ = {
+			isa = PBXGroup;
+			children = (
+				583A5C8E23F25DD31579B0FB /* BundleModule.swift */,
+			);
+			name = "Xcode-prosjekt";
+			path = SetlistLive;
+			sourceTree = "<group>";
+		};
+		EB49B771C1EDFE65F906C218 /* Setlist */ = {
+			isa = PBXGroup;
+			children = (
+				E069708AD2D8DCBFA602F9B5 /* Attachments.swift */,
+				72EFCE20F3ABF9013516850D /* ContentView.swift */,
+				5125C5BCFD1C02F6F2582108 /* Firestore.swift */,
+				EBD1A11462F5E20F10023850 /* Importer.swift */,
+				A8818863B37EF2E98475E0BF /* Models.swift */,
+				858E45B32C48F264D0EBFE5B /* NewSetlistSheet.swift */,
+				8A87C9B4BE4E69BEC0CE4F2B /* Pages.swift */,
+				55564CB51271F3269B468E0E /* Particles.swift */,
+				AFFCB681BC5A522FC8378F2A /* PerformanceView.swift */,
+				800DDA6C9284C54C96CECEC7 /* PrintSheet.swift */,
+				DA62066833B114B4F7BA35D8 /* SetlistApp.swift */,
+				CC5085101545ED4B78FF0112 /* SetlistEditor.swift */,
+				2CEEE88575BB63168FBBE1C8 /* SongPicker.swift */,
+				334042F925A114ABFFC10DE9 /* Songbook.swift */,
+				406C9C3C3AACBD447A5270B4 /* Store.swift */,
+				EC6A82B3E6A9722249BF479E /* Theme.swift */,
+				C2E62B3DE4C7B17B8C51837E /* Assets.xcassets */,
+				34364D92695683EF3DA35282 /* Resources */,
+			);
+			name = Setlist;
+			path = Setlist.swiftpm;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E5EE08928D6DB3F5FA7D8739 /* SetlistLive */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8D7C2593891AA0253147EC37 /* Build configuration list for PBXNativeTarget "SetlistLive" */;
+			buildPhases = (
+				48B81CA41CC58F17AC1DA04F /* Sources */,
+				EE691DCAEDF70E5C85D89E2F /* Frameworks */,
+				BF69D016A85E662E31C666C9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SetlistLive;
+			productName = SetlistLive;
+			productReference = 4457D24839224CD13022AE1C /* SetlistLive.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3B81DD76E765F9CCA857CF2D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1640;
+			};
+			buildConfigurationList = BE5EE967432CD7EBAB68C43A /* Build configuration list for PBXProject "SetlistLive" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 70EFD24D1E1D95F874086B98;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 100;
+			productRefGroup = 802C2338E0DDE815E339E594 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E5EE08928D6DB3F5FA7D8739 /* SetlistLive */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BF69D016A85E662E31C666C9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CACD8400EA2ECD69118EF98E /* Assets.xcassets in Resources */,
+				49A66B091924A5DE27E02FE7 /* Anton-Regular.ttf in Resources */,
+				E85ED5A67D0DB10C553999E0 /* OFL-Anton.txt in Resources */,
+				1018E29068E7FF26291E321A /* concert.webp in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		48B81CA41CC58F17AC1DA04F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				53C05BB8C395354EAEA216FA /* Attachments.swift in Sources */,
+				52E043183AB9E3EF4DD4F14B /* ContentView.swift in Sources */,
+				9148ADC25CCF8A24BE8EBEDB /* Firestore.swift in Sources */,
+				B39948FCC59C4AE20CE3FC88 /* Importer.swift in Sources */,
+				3B262B5ABEDA09D446AE5732 /* Models.swift in Sources */,
+				F86E57BEF7D66A0C0883D936 /* NewSetlistSheet.swift in Sources */,
+				E9325C729D689E61F130F5D9 /* Pages.swift in Sources */,
+				25EED258F733F02C4B47B7D6 /* Particles.swift in Sources */,
+				32F62EDB3422ED3C9BD9FB8C /* PerformanceView.swift in Sources */,
+				EF40FEFB1DB8B2C24BBD40A2 /* PrintSheet.swift in Sources */,
+				0AC37F33C78B7AFEE21630C6 /* SetlistApp.swift in Sources */,
+				A19796C0A660C04A8FF1E3C9 /* SetlistEditor.swift in Sources */,
+				DE926321308AE2E1D17C62C8 /* SongPicker.swift in Sources */,
+				A338AFB9D47ABBF8D92C2298 /* Songbook.swift in Sources */,
+				C81BF423019356D42D8B7E55 /* Store.swift in Sources */,
+				F085BE3FA4565DFEE4F51AAC /* Theme.swift in Sources */,
+				3D928F901416EAC8D762FEED /* BundleModule.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		229267D6C25717C62FA61E90 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Setlist Live";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.setlistgenerator.ipad;
+				PRODUCT_MODULE_NAME = AppModule;
+				PRODUCT_NAME = SetlistLive;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		51A451D2A8A9FA32606AE6D9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		59AFF8D1DFBFC52DDB5E6216 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Setlist Live";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.setlistgenerator.ipad;
+				PRODUCT_MODULE_NAME = AppModule;
+				PRODUCT_NAME = SetlistLive;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		62F5EEF92314BFE841A65F3C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		8D7C2593891AA0253147EC37 /* Build configuration list for PBXNativeTarget "SetlistLive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				59AFF8D1DFBFC52DDB5E6216 /* Release */,
+				229267D6C25717C62FA61E90 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BE5EE967432CD7EBAB68C43A /* Build configuration list for PBXProject "SetlistLive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				51A451D2A8A9FA32606AE6D9 /* Debug */,
+				62F5EEF92314BFE841A65F3C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 3B81DD76E765F9CCA857CF2D /* Project object */;
+}

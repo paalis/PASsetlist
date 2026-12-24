@@ -30,6 +30,15 @@ Samme utseende og samme data som nettsiden (setlistlive.vercel.app):
 
 Ikonet kan endres i Playgrounds under appinnstillinger (⋯ → App-innstillinger).
 
+## Vanlig Xcode-prosjekt og Xcode Cloud (TestFlight/App Store)
+`SetlistLive.xcodeproj` bruker de samme Swift-filene som `Setlist.swiftpm`, men er et vanlig
+Xcode-prosjekt slik at Xcode Cloud kan bygge appen på Apples Mac-er og sende den til TestFlight.
+1. Xcode → Integrate → **Clone…** → velg GitHub-repoet (logg inn med GitHub første gang).
+2. Åpne `ios/SetlistLive.xcodeproj`.
+3. Velg målet **SetlistLive** → Signing & Capabilities → **Team**: det betalte teamet.
+4. Integrate → **Create Workflow…** → arkiver og send til TestFlight, start ved endringer på main.
+Filen `SetlistLive/BundleModule.swift` gjør at `Bundle.module` virker også i dette prosjektet.
+
 ## Med Xcode og gratis Apple-ID (Mac)
 1. Installer **Xcode** fra App Store på Macen (gratis, stor nedlasting).
 2. Xcode → Settings → **Accounts** → «+» → Apple ID. Logg inn med din vanlige Apple-ID
