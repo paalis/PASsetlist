@@ -223,6 +223,7 @@ struct SetlistEditor: View {
 
     private var trackList: some View {
         let numbers = setlist.numbers
+        let vinyl = vinylView // lokal kopi: PhotosPicker-etiketten kan ikke lese hovedtråd-egenskaper direkte
         return List {
             Section {
                 actions
@@ -237,7 +238,7 @@ struct SetlistEditor: View {
                     // av og til ikke åpner seg inne i en liste.
                     Group {
                         if setlist.coverFile == nil {
-                            PhotosPicker(selection: $coverPick, matching: .images) { vinylView }
+                            PhotosPicker(selection: $coverPick, matching: .images) { vinyl }
                         } else {
                             Menu {
                                 PhotosPicker(selection: $coverPick, matching: .images) {
@@ -246,7 +247,7 @@ struct SetlistEditor: View {
                                 Button(role: .destructive) { removeCover() } label: {
                                     Label(setlist.cover.isEmpty ? "Fjern bilde" : "Fjern bilde (vis Spotify-coveret)", systemImage: "trash")
                                 }
-                            } label: { vinylView }
+                            } label: { vinyl }
                         }
                     }
                     .buttonStyle(.plain)
